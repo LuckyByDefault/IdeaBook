@@ -6,7 +6,7 @@ Write a few lines, paste screenshots or links, and drag in documents. You can le
 
 - **Make sense of the pieces.** With one click, IdeaBook groups related ideas, pairs each point with supporting material and asks about missing details that matter. You get a draft you can edit.
 - **Keep notes current.** Is this still accurate? Should you update it or delete it? IdeaBook reminds you to revisit older notes. Ask AI to fold in new information or confirm that an outdated note should go to the trash.
-- **Get a fresh idea every day.** Turn on daily suggestions to uncover connections across your notes. Each idea comes with the notes that inspired it and a small experiment you can try.
+- **Get a fresh idea every day.** Draw on your journal, study notes or a public GitHub repository. Optional web searches compare each idea with existing work and show the links, what’s different, why it might help and how to test it.
 
 ## Install and start writing
 

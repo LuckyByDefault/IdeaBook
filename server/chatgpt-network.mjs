@@ -44,12 +44,15 @@ function localProxy(address) {
 }
 
 // Only the child process receives these variables, never the host or the user's CLI configuration.
-export async function codexProxy() {
+async function proxyEnvironment(origin) {
   if (process.platform !== 'win32') return {}
-  const [site] = await windowsRoutes(['https://chatgpt.com'])
+  const [site] = await windowsRoutes([origin])
   const proxy = localProxy(site)
   return proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, NO_PROXY: '127.0.0.1,localhost,::1' } : {}
 }
+
+export const codexProxy = () => proxyEnvironment('https://chatgpt.com')
+export const githubProxy = () => proxyEnvironment('https://api.github.com')
 
 // Per-request dispatchers keep the notebook, backups and other AI providers separate.
 export function chatgptTransport({

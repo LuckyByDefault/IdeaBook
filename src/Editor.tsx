@@ -9,6 +9,7 @@ import {
   CirclePlus,
   FileText,
   Film,
+  Github,
   Folder,
   ImagePlus,
   Link2,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react'
 import { PaperPlane } from './Art'
 import { Picker, useEngine } from './Models'
+import { GitHubImport } from './GitHub'
 import { Modal, ModalHeader, RenderNote } from './Controls'
 import { accept, forAI, isMedia, readDocument, readMedia } from './imports'
 import {
@@ -83,7 +85,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
   const [err, error] = useState('')
   const [previous, remember] = useState<Draft>()
   const [reply, answer] = useState('')
-  const [dialog, show] = useState<'media' | 'link' | 'research' | 'ai'>()
+  const [dialog, show] = useState<'media' | 'link' | 'research' | 'ai' | 'github'>()
   const [url, link] = useState('')
   const [notes, excerpt] = useState('')
   const [query, search] = useState('')
@@ -152,8 +154,8 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
       pending.current = undefined
     }
   }
-  function add(content: string, assets: Asset[], links: Link[] = []) {
-    const body = [d.content.trimEnd(), content.trim()].filter(Boolean).join('\n\n')
+  function add(content: string, assets: Asset[], links: Link[] = [], prior = d.content) {
+    const body = [prior.trimEnd(), content.trim()].filter(Boolean).join('\n\n')
     if (body.length > 150000) throw Error('内容超过 15 万字符，请分段导入。')
     const list = [...assetList]
     for (const a of assets) if (!list.some((x) => x.data === a.data && x.data)) list.push(a)
@@ -210,7 +212,8 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
       add(
         [extract ? '## ' + result.title : '', result.content].filter(Boolean).join('\n'),
         [],
-        [{ url: href, title: result.title }],
+        [{ url: result.url, title: result.title }],
+        extract && plainUrl(d.content) === href ? '' : d.content,
       )
       close()
     })
@@ -450,6 +453,8 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
     </p>
   )
   const research = dialog === 'research'
+  const articleUrl = dialog === 'link' && plainUrl(url)
+  const wechat = articleUrl && new URL(articleUrl).hostname === 'mp.weixin.qq.com'
   return (
     <div
       className={'desk' + (full ? ' expanded' : '') + (dragging ? ' drag' : '')}
@@ -524,6 +529,12 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
               <Link2 />
               文章链接
             </button>
+            {db.settings.local && (
+              <button onClick={() => show('github')} disabled={!!working}>
+                <Github />
+                GitHub
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -652,6 +663,11 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
                   <Link2 />
                   文章链接
                 </button>
+                {db.settings.local && (
+                  <button className="quiet" disabled={!!working} onClick={() => show('github')}>
+                    <Github /> GitHub
+                  </button>
+                )}
                 <span className="grow" />
                 <small>{d.content.length} 字符</small>
               </div>
@@ -819,7 +835,11 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
               value={notes}
               onChange={(e) => excerpt(e.target.value)}
             />
-            <p>提取会将网址交给 DeepSeek。若网页需要登录或验证，请手动粘贴正文或添加截图。</p>
+            <p>
+              {wechat
+                ? '直接从微信读取公开文章的文字，无需 DeepSeek 密钥。若微信要求验证，请粘贴正文或添加截图。'
+                : '公众号公开文章可直接读取。提取其他网页会将网址交给 DeepSeek，也可手动粘贴正文。'}
+            </p>
             {working && <p>{working}</p>}
             {alert}
           </div>
@@ -827,7 +847,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
             <button className="secondary" disabled={!!working} onClick={() => handleLink(false)}>
               {notes ? '导入正文' : '仅保留网址'}
             </button>
-            {db.settings.configured ? (
+            {wechat || db.settings.configured ? (
               <button disabled={!!working} className="primary" onClick={() => handleLink(true)}>
                 提取文章
               </button>
@@ -839,6 +859,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
           </footer>
         </Modal>
       )}
+      {dialog === 'github' && <GitHubImport close={close} add={(body, link) => add(body, [], [link])} />}
       {dialog === 'media' && (
         <Modal label="导入音视频" close={close}>
           <ModalHeader close={close}>导入音视频</ModalHeader>

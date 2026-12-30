@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { Modal, ModalHeader } from './Controls'
+import { ProjectPicker } from './GitHub'
 import {
   api,
   fresh,
@@ -38,14 +39,28 @@ function toDraft(item: DailyIdea) {
     item.idea,
     '## 思路依据',
     item.rationale,
+    ...(item.review
+      ? [
+          '## ' + (item.review.verdict === 'distinct' ? '本次检索未发现相同实现' : '已有做法上的改进'),
+          item.review.difference,
+          item.review.benefit,
+          '## 相关做法对比',
+          ...item.review.comparisons.map((c) => c.title + ' · ' + c.detail + '\n\n' + c.url),
+        ]
+      : []),
     '## 验证实验',
     item.experiment,
     '## 可能失效的条件',
     item.risk,
-    '## 参考笔记',
-    item.sources.map((s) => '[' + s.index + '] ' + s.title).join('\n'),
+    '## 参考资料',
+    [...item.sources, ...(item.project ? [item.project] : [])]
+      .map((s) => '[' + s.index + '] ' + s.title)
+      .join('\n'),
   ].join('\n\n')
   d.extra.related = item.sources.map((s) => s.id)
+  d.extra.links = [...(item.project ? [item.project] : []), ...(item.review?.comparisons ?? [])].map(
+    ({ title, url }) => ({ title, url }),
+  )
   return d
 }
 
@@ -63,9 +78,9 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
   const engine = selected.engine === 'codex' ? 'Codex' : 'ChatGPT'
   const available = selected.engine === 'codex' ? db.settings.codex : db.settings.chatgpt.length > 0
   const folder = db.folders.find((x) => x.id === selected.folder)?.name
-  const hasNotes = db.notes.some(
-    (n) => !n.deleted && n.content.trim() && (!selected.folder || n.folder === selected.folder),
-  )
+  const hasNotes =
+    !!selected.project ||
+    db.notes.some((n) => !n.deleted && n.content.trim() && (!selected.folder || n.folder === selected.folder))
   useEffect(() => {
     if (item && !item.seen && !editing) void api('daily', { action: 'read', day: item.day }).catch(() => {})
   }, [item?.day, item?.seen, editing])
@@ -82,7 +97,15 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
         await api<Library>('daily', {
           action: name,
           ...(name === 'configure'
-            ? { enabled: opts.enabled, time: opts.time, engine: opts.engine, folder: opts.folder }
+            ? {
+                enabled: opts.enabled,
+                time: opts.time,
+                engine: opts.engine,
+                folder: opts.folder,
+                web: opts.web,
+                learn: opts.learn,
+                project: opts.project,
+              }
             : {}),
         }),
       )
@@ -158,12 +181,50 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                 ))}
               </select>
             </label>
+            <hr />
+            <ProjectPicker value={opts.project || ''} onChange={(project) => set({ ...opts, project })} />
+            <hr />
+            <label>
+              公开网页查重
+              <span className="grow" />
+              <select
+                aria-label="公开网页查重"
+                value={opts.web || ''}
+                onChange={(e) => set({ ...opts, web: e.target.value as DailyConfig['web'] })}
+              >
+                <option value="">关闭，仅在本地去重</option>
+                <option value="codex" disabled={!db.settings.codex}>
+                  Codex 实时搜索
+                </option>
+                <option value="deepseek" disabled={!db.settings.configured}>
+                  DeepSeek 搜索
+                </option>
+              </select>
+            </label>
+            {opts.web && (
+              <>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!opts.learn}
+                    onChange={(e) => set({ ...opts, learn: e.target.checked })}
+                  />
+                  同时检索 GitHub 公开项目和代码
+                </label>
+                <small>
+                  模型提炼的主题词会发给搜索服务{opts.learn ? '和 GitHub' : ''}，可能透露个人兴趣。{engine}{' '}
+                  会对比公开资料和所选范围内最近 8 条灵感的摘录。
+                </small>
+                <small>
+                  最多构思 3
+                  次，优先新方向，其次是实用改进。每次都会消耗额度。缺少两个不同网站的对比链接时不推送。
+                </small>
+              </>
+            )}
+            <p>按本地时间推送。退出后暂停，错过昨晚的推送会在启动时提前生成今天的一条。</p>
             <p>
-              按电脑本地时间推送。错过昨晚的推送，启动时会提前生成今天的一条，晚上不重复。退出客户端后暂停，关闭窗口可留在托盘。
-            </p>
-            <p>
-              开启后会把所选范围内最多 3 篇笔记的标题和正文摘录（每篇最多 1,800 字）发送给 {engine}
-              ，消耗相应额度。附件、原始记录和回收站不参与。可随时关闭。
+              {engine} 会收到最多 3 份材料的标题和正文摘录（每份最多 1,800
+              字），消耗相应额度。附件、原始记录和回收站不参与。
             </p>
             <small>
               {selected.engine === 'codex'
@@ -202,6 +263,11 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                 <h3>从哪里想到的</h3>
                 <p>{item.rationale}</p>
                 <div className="idea-sources">
+                  {item.project && (
+                    <a href={item.project.url} target="_blank" rel="noreferrer">
+                      [{item.project.index}] {item.project.title} <ArrowUpRight />
+                    </a>
+                  )}
                   {item.sources.map((s) => {
                     const n = db.notes.find((n) => n.id === s.id && !n.deleted)
                     return (
@@ -213,6 +279,35 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                     )
                   })}
                 </div>
+                {item.review ? (
+                  <section className="idea-review">
+                    <h3>
+                      {item.review.verdict === 'distinct' ? '本次检索未发现相同实现' : '基于已有做法的改进'}
+                    </h3>
+                    <p>{item.review.difference}</p>
+                    <h3>对你有什么帮助</h3>
+                    <p>{item.review.benefit}</p>
+                    <h3>已有做法与对比链接</h3>
+                    {item.review.comparisons.map((ref) => (
+                      <div className="comparison" key={ref.url}>
+                        <a target="_blank" rel="noreferrer" href={ref.url}>
+                          {ref.title} <ArrowUpRight />
+                        </a>
+                        <p>{ref.detail}</p>
+                      </div>
+                    ))}
+                    <small>
+                      {item.day} · {item.review.service === 'codex' ? 'Codex' : 'DeepSeek'} 搜索「
+                      {item.review.query}」
+                      {item.review.unavailable
+                        ? ' · GitHub 暂不可用，仅完成网页查重'
+                        : item.review.ghQuery && ' · GitHub「' + item.review.ghQuery + '」'}
+                      {item.review.partial && '（部分结果）'}。仅代表本次检索范围，不能证明首创。
+                    </small>
+                  </section>
+                ) : (
+                  <small>此条灵感未进行公开网页查重。</small>
+                )}
                 <h3>
                   <FlaskConical />
                   先做一个小实验
@@ -229,7 +324,7 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                 </div>
                 <h2>
                   {config.running || pending
-                    ? '正在寻找笔记之间的新联系…'
+                    ? config.stage || '正在寻找材料之间的新联系…'
                     : config.delivered
                       ? '今天已推送，来源笔记已移除'
                       : !hasNotes
@@ -240,8 +335,10 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                 </h2>
                 <p>
                   {!hasNotes
-                    ? '先在取材范围内保存一篇有正文的笔记。'
-                    : '从最多三篇笔记中提炼一条新设想，附上依据、验证方法和风险。灵感单独保留，确认后才写入笔记。'}
+                    ? '先保存一篇有正文的笔记，或在推送设置中选择个人公开仓库。'
+                    : config.web
+                      ? '将检索公开网页，优先提出未见相同实现的新方向，也会考虑实际有用的改进。附来源、差异和验证方法。'
+                      : '当前不查公开网页。可在推送设置中开启联网查重或附加 GitHub 仓库。'}
                 </p>
               </section>
             )}

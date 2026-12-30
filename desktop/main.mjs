@@ -1,4 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, shell, Tray } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  net,
+  Notification,
+  powerMonitor,
+  shell,
+  Tray,
+} from 'electron'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { once } from 'node:events'
@@ -116,6 +127,7 @@ async function start() {
       fetch,
       {
         enableDaily: cfg.enableDaily === true,
+        wechat: (url, options) => net.fetch(url, options),
         profileDir: home,
         onIdea: announce,
         mcp: { command: process.execPath, args, env: { ELECTRON_RUN_AS_NODE: '1' } },
@@ -152,7 +164,13 @@ async function start() {
   const wc = win.webContents
   let unsaved = true
   const trusted = (event) => event.senderFrame === wc.mainFrame && wc.getURL() === origin + '/'
-  const checkUpdates = createUpdates(win, directory, present, () => !!service && !unsaved, cfg.autoCheck !== false)
+  const checkUpdates = createUpdates(
+    win,
+    directory,
+    present,
+    () => !!service && !unsaved,
+    cfg.autoCheck !== false,
+  )
   ipcMain.on('draft-state', (event, dirty) => {
     if (trusted(event) && typeof dirty === 'boolean') unsaved = dirty
   })
