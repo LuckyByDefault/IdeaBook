@@ -1,0 +1,31 @@
+services:
+  ideabook:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to your HTTPS origin}
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      NUTSTORE_EMAIL: ${NUTSTORE_EMAIL:-}
+      NUTSTORE_PASSWORD: ${NUTSTORE_PASSWORD:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+    volumes:
+      - notebook:/app/data
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to your HTTPS origin}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - proxy_config:/config
+    depends_on:
+      - ideabook
+volumes:
+  notebook:
+  certificates:
+  proxy_config:

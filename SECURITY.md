@@ -1,0 +1,9 @@
+# 安全与隐私 · Security
+
+请使用[私密漏洞报告](https://github.com/LuckyByDefault/IdeaBook/security/advisories/new)提交安全问题。优先支持最新稳定版。请用虚构内容描述复现步骤，附软件版本和影响范围。请勿公开数据库、备份、密钥、授权地址、令牌、设备路径、配置或未脱敏的日志与截图。
+
+笔记、附件和备份以明文存放在个人工作区。请保护系统账户和磁盘，勿把工作区授权给不可信的本机进程。MCP 授权只约束 IdeaBook 提供的接口。共享同一服务的用户可见同一工作区。外部部署须使用 HTTPS 和强密码。
+
+更新检查访问 GitHub 的固定发布地址，不附加笔记、密钥或设备标识。GitHub 会接收常规网络请求信息，如 IP 地址。客户端校验内置公钥对应的 Ed25519 签名与安装包 SHA-512。首次手动下载请从官方 Releases 获取，并核对 SHA-256。签名清单不替代 Windows 发布者证书。
+
+Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/LuckyByDefault/IdeaBook/security/advisories/new). The latest stable version receives security fixes. Include the version and a minimal synthetic reproduction. Omit personal paths, tokens, notes, databases, logs and screenshots with identifying information. Protect your unencrypted local library and backups. Agent approvals apply only to this application's MCP interface. GitHub receives normal network metadata during update checks.
