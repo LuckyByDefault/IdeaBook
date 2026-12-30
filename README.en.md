@@ -1,20 +1,20 @@
 # IdeaBook · Personal knowledge base
 
-IdeaBook is a Windows app that turns rough thoughts, screenshots and documents into notes you can revise as new information arrives.
+**Drop your half-formed thoughts and unsorted material into IdeaBook.**
 
-After a meeting, for example, drop in a whiteboard photo, a proposal PDF and a few rough notes. Ask AI to separate **decisions, open disagreements and next steps**.
+Write a few lines, paste screenshots or links, and drag in documents. You can leave the title, structure and choice of folder to AI.
 
-- **Organize a first draft.** AI suggests a title and folder, groups related points and can ask follow-up questions when a missing detail could change the conclusion. You review the draft before saving.
-- **Revisit earlier conclusions.** Choose a note to update. AI can combine overlapping points and flag changes or contradictions. Compare the draft with the original or restore a previous version.
-- **Find new uses for past notes.** Ask a question and follow citations back to your notes. Opt in to daily suggestions for one new idea to try each day.
+- **Make sense of the pieces.** With one click, IdeaBook groups related ideas, pairs each point with supporting material and asks about missing details that matter. You get a draft you can edit.
+- **Keep notes current.** Is this still accurate? Should you update it or delete it? IdeaBook reminds you to revisit older notes. Ask AI to fold in new information or confirm that an outdated note should go to the trash.
+- **Get a fresh idea every day.** Turn on daily suggestions to uncover connections across your notes. Each idea comes with the notes that inspired it and a small experiment you can try.
 
 ## Install and start writing
 
 The interface is in Simplified Chinese.
 
 1. Open the **[latest Windows x64 release](https://github.com/LuckyByDefault/IdeaBook/releases/latest)**. Under **Assets**, download and run `IdeaBook-Setup-<version>-x64.exe`.
-2. Type, paste a screenshot or drop in a file. Choose **直接保存** for a manual draft. For **AI 整理**, first connect DeepSeek, ChatGPT or Codex in **设置 → 模型**.
-3. Review your draft and select **确认保存** to save. Use **分享** to export a PDF.
+2. For AI assistance, connect DeepSeek, ChatGPT or Codex in **设置 → 模型**.
+3. Add your thoughts and files. Choose **AI 整理** to organize them or **直接保存** to skip AI. Review the draft and select **确认保存**.
 
 Notes stay on your computer by default. When you use AI, the selected service receives the material for that task.
 
