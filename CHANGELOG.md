@@ -1,5 +1,12 @@
 # IdeaBook 更新记录
 
+## 1.2.1
+
+- 更新 PDF 解析、版本比较和构建依赖，修复 GitHub 依赖扫描报告的安全问题。
+- 工作区和数据库格式保持不变。1.2.0 用户可在「设置 → 数据 → 检查更新」查看并确认升级。
+
+Security update for PDF processing, version comparison and build dependencies. No database format changes.
+
 ## 1.2.0
 
 - 首次开源发布 Windows x64 客户端。支持图文、网页、文档和音视频笔记，AI 整理后由你确认保存。

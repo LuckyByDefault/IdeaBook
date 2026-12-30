@@ -1,6 +1,6 @@
 {
   "name": "ideabook",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "main": "desktop/main.mjs",
   "private": true,
   "description": "IdeaBook 个人笔记工作台",
@@ -32,12 +32,17 @@
     "jose": "^6.3.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.577.0",
-    "pdfjs-dist": "^5.7.284",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "undici": "^7.30.5"
+  },
+  "overrides": {
+    "semver@7": "7.8.6",
+    "minimatch@9 || 10": "11.0.31",
+    "tar@7": "8.2.3"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

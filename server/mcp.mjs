@@ -6,7 +6,7 @@ const port = Number(process.argv[2] || 3210)
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('无效的本机端口')
 const modern = '2026-07-28'
 const legacy = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
-const serverInfo = { name: 'ideabook-local', version: '1.2.0' }
+const serverInfo = { name: 'ideabook-local', version: '1.2.1' }
 const capabilities = { tools: { listChanged: false } }
 const tool = {
   name: 'request_notes',
