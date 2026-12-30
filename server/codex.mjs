@@ -63,7 +63,7 @@ async function environment(system = true) {
   return system ? { ...env, ...(await codexProxy()) } : env
 }
 
-export async function codexChat(bin, system, info, images, signal, execute = execFile, model) {
+export async function codexChat(bin, system, info, images, signal, execute = execFile, model, live = false) {
   if (!bin) reject(400, '未找到本机 Codex，请检查安装和登录状态。')
   return temporary(async (cwd) => {
     const args = [
@@ -77,7 +77,8 @@ export async function codexChat(bin, system, info, images, signal, execute = exe
       '--sandbox',
       'read-only',
       '--web-search',
-      'disabled',
+      live ? 'live' : 'disabled',
+      ...(live ? ['--json', '--effort', 'low'] : []),
       '--color',
       'never',
       '--disable',
@@ -101,7 +102,7 @@ export async function codexChat(bin, system, info, images, signal, execute = exe
       const child = execute(
         bin,
         [...args, '-'],
-        { cwd, env, signal, windowsHide: true, timeout: 180000, maxBuffer: 4 * 1024 * 1024 },
+        { cwd, env, signal, windowsHide: true, timeout: live ? 240000 : 180000, maxBuffer: 4 * 1024 * 1024 },
         (err, out) => {
           if (err)
             return fail(
@@ -110,6 +111,29 @@ export async function codexChat(bin, system, info, images, signal, execute = exe
           resolve(out)
         },
       )
+      // Some Windows CLI builds finish the turn but keep the process open.
+      // Accept only a complete JSONL turn, never an interrupted search.
+      if (live && child.stdout) {
+        let buffer = '',
+          partial = ''
+        child.stdout.setEncoding('utf8')
+        child.stdout.on('data', (chunk) => {
+          if (signal.aborted || buffer.length > 4 * 1024 * 1024) return
+          buffer += chunk
+          const lines = (partial + chunk).split('\n')
+          partial = lines.pop()
+          for (const line of lines) {
+            if (!line.includes('turn.completed')) continue
+            try {
+              if (JSON.parse(line).type === 'turn.completed') {
+                resolve(buffer)
+                child.kill()
+                return
+              }
+            } catch {}
+          }
+        })
+      }
       child.stdin.on('error', () => {})
       child.stdin.end(
         system +

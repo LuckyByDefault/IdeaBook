@@ -555,6 +555,47 @@ nav {
 .idea-sources button:hover {
   background: #ebe5ff;
 }
+.idea-review .comparison {
+  border-left: 3px solid #ded6fc;
+  margin: 12px 0;
+  padding-left: 12px;
+}
+.idea a,
+.github-view a {
+  color: var(--accent);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.idea a svg,
+.github-view a svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+.github-view pre {
+  background: var(--soft);
+  padding: 14px;
+  border-radius: 10px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.github-view .line {
+  flex-wrap: wrap;
+}
+.github-view .line input {
+  flex: 1 1 220px;
+}
+.github-view .result {
+  overflow-wrap: anywhere;
+  min-height: fit-content;
+}
+.github-view .result > span:first-child {
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+}
 .daily footer {
   flex-wrap: wrap;
 }
@@ -773,6 +814,7 @@ main {
 }
 .imports {
   justify-content: center;
+  flex-wrap: wrap;
   gap: clamp(16px, 3vw, 46px);
   margin-top: 24px;
 }
@@ -803,6 +845,10 @@ main {
 .imports button:nth-child(4) svg {
   color: #229a84;
   background: #e3f7f2;
+}
+.imports button:nth-child(5) svg {
+  color: #41445c;
+  background: #eff0f6;
 }
 .imports button:hover,
 .top .status:hover {

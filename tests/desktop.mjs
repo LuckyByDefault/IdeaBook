@@ -51,6 +51,25 @@ try {
       risk: '只看票数可能漏掉重要的小众问题。',
       model: 'test',
       engine: 'codex',
+      review: {
+        service: 'codex',
+        query: 'dot voting',
+        ghQuery: '',
+        attempt: 2,
+        partial: false,
+        verdict: 'improvement',
+        difference: '把有限投票用于匿名提问。',
+        benefit: '让更多读者参与讨论。',
+        comparisons: [
+          {
+            kind: 'web',
+            title: '匿名提问',
+            url: 'https://example.org/questions',
+            detail: '已有方法收集问题。',
+          },
+          { kind: 'web', title: '贴纸投票', url: 'https://example.net/dots', detail: '已有方法帮助选题。' },
+        ],
+      },
       sources: [
         { id, version: 1, title: db.find(id).title, index: 1 },
         { id: b, version: 1, title: db.find(b).title, index: 2 },
@@ -103,8 +122,17 @@ try {
   assert.equal(data.notes.length, 2)
   assert.ok(data.settings.mcp.args.includes(adapter))
   assert.equal(data.settings.mcp.env.ELECTRON_RUN_AS_NODE, '1')
+  if (!live) {
+    await win.getByText('基于已有做法的改进').waitFor()
+    assert.deepEqual(await win.locator('.idea-review a').evaluateAll((links) => links.map((a) => a.href)), [
+      'https://example.org/questions',
+      'https://example.net/dots',
+    ])
+  }
   await button('推送设置').click()
   assert.equal(await win.getByLabel('灵感推送时间').inputValue(), '20:00')
+  assert.equal(await win.getByLabel('公开网页查重').inputValue(), '')
+  await button('从 GitHub 选择').waitFor()
   await win.screenshot({ path: resolve('test-results/daily-options.png') })
   await button('返回').click()
   await button('转为笔记草稿').click()
@@ -113,6 +141,12 @@ try {
   await button('确认保存').click()
   await button('分享').waitFor()
   assert.equal((await state()).notes.length, 3)
+  if (!live) {
+    const note = (await state()).notes.find((n) => n.title === data.ideas[0].title)
+    assert.equal(note.extra.links.length, 2)
+    assert.match(note.content, /把有限投票用于匿名提问/)
+    assert.ok(note.content.includes('https://example.net/dots'))
+  }
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false)
   assert.deepEqual(errors, [])

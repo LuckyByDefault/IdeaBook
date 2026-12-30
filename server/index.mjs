@@ -4,6 +4,8 @@ import { credentials, windowsVault } from './credentials.mjs'
 import { chatgptConnection } from './chatgpt.mjs'
 import { codexChat, codexModel, findCodex } from './codex.mjs'
 import { dailyService } from './daily.mjs'
+import { githubClient } from './github.mjs'
+import { webResearch } from './research.mjs'
 import { createServer } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -78,11 +80,26 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
     profileDir: adapters.profileDir,
   })
   const canBackup = !!(env.NUTSTORE_EMAIL && env.NUTSTORE_PASSWORD)
+  const github = local && (adapters.github ?? githubClient())
   const daily =
     local &&
     dailyService({
       db,
       notify,
+      github,
+      research(session, model, signal) {
+        return (
+          adapters.research ||
+          webResearch({
+            bin: codex,
+            execute: adapters.execute,
+            request: provider,
+            signal,
+            model,
+            key: session.key || vault.key() || env.DEEPSEEK_API_KEY,
+          })
+        )
+      },
       initial: adapters.enableDaily === true,
       onReady: adapters.onIdea,
       clock: adapters.clock,
@@ -353,6 +370,13 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         return send(state())
       }
       if (path === '/api/login') return send(state())
+      if (local && post && path === '/api/github') {
+        const controller = new AbortController()
+        res.once('close', () => controller.abort())
+        const data = await github.request(body, controller.signal)
+        if (!active()) reject(401, '请重新登录。')
+        return send(data)
+      }
       if (daily && post && path === '/api/daily') {
         if (body.action === 'configure') {
           daily.configure(body)
@@ -429,7 +453,7 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
             signal: controller.signal,
             request: provider,
           }
-          if (path === '/api/article') return send(await article(body.url, ctx))
+          if (path === '/api/article') return send(await article(body.url, { ...ctx, wechat: adapters.wechat }))
           if (path === '/api/media') return send(await media(req, ctx, req.url.includes('?asr=1')))
           if (body.engine === 'codex' && codex) {
             ctx.generate = (system, info, images) =>

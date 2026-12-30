@@ -6,4 +6,6 @@
 
 更新检查访问 GitHub 的固定发布地址，不附加笔记、密钥或设备标识。GitHub 会接收常规网络请求信息，如 IP 地址。客户端校验内置公钥对应的 Ed25519 签名与安装包 SHA-512。首次手动下载请从官方 Releases 获取，并核对 SHA-256。签名清单不替代 Windows 发布者证书。
 
+本机 GitHub 资料功能通过已登录的 GitHub CLI 发起只读请求，仅支持公开项目。公开网页查重默认关闭。启用后，主题词会发送给所选搜索服务，可选附加 GitHub 检索。自动过滤无法确保完全脱敏。请为涉及个人生活、工作或健康的记录谨慎选择取材目录。查重范围与发送内容详见[指南](docs/guide.md)。
+
 Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/LuckyByDefault/IdeaBook/security/advisories/new). The latest stable version receives security fixes. Include the version and a minimal synthetic reproduction. Omit personal paths, tokens, notes, databases, logs and screenshots with identifying information. Protect your unencrypted local library and backups. Agent approvals apply only to this application's MCP interface. GitHub receives normal network metadata during update checks.

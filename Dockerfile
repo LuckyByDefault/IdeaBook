@@ -14,6 +14,10 @@ COPY --from=build /app/dist/ dist/
 COPY --from=build /app/node_modules/jose/ node_modules/jose/
 COPY --from=build /app/node_modules/undici/ node_modules/undici/
 COPY --from=build /app/node_modules/croner/ node_modules/croner/
+COPY --from=build /app/node_modules/parse5/ node_modules/parse5/
+COPY --from=build /app/node_modules/entities/ node_modules/entities/
+COPY --from=build /app/node_modules/tldts/ node_modules/tldts/
+COPY --from=build /app/node_modules/tldts-core/ node_modules/tldts-core/
 COPY server/ server/
 USER node
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3210 DATA_DIR=/app/data

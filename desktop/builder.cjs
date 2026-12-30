@@ -31,6 +31,10 @@ module.exports = {
     'node_modules/croner/**/*',
     ...[
       'electron-updater',
+      'parse5',
+      'entities',
+      'tldts',
+      'tldts-core',
       'builder-util-runtime',
       'debug',
       'ms',

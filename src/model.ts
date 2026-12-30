@@ -36,7 +36,14 @@ export type Prefs = {
 }
 export type AgentRequest = { id: string; client: string; query: string; purpose: string; expires: number }
 export type Settings = {
-  daily?: DailyConfig & { today: string; delivered: boolean; running: boolean; error: string; waiting: boolean }
+  daily?: DailyConfig & {
+    today: string
+    delivered: boolean
+    running: boolean
+    stage?: string
+    error: string
+    waiting: boolean
+  }
   local: boolean
   agentEnabled?: boolean
   mcp?: { command: string; args: string[]; env?: { ELECTRON_RUN_AS_NODE: string } }
@@ -55,7 +62,15 @@ export type Settings = {
   remote: boolean
   canBackup: boolean
 }
-export type DailyConfig = { enabled: boolean; time: string; engine: 'codex' | 'chatgpt'; folder: string }
+export type DailyConfig = {
+  enabled: boolean
+  time: string
+  engine: 'codex' | 'chatgpt'
+  folder: string
+  web?: '' | 'codex' | 'deepseek'
+  learn?: boolean
+  project?: string
+}
 export type DailyIdea = {
   day: string
   seen: boolean
@@ -67,6 +82,19 @@ export type DailyIdea = {
   experiment: string
   risk: string
   sources: { id: string; version: number; title: string; index: number }[]
+  project?: Link & { index: number }
+  review?: {
+    verdict: 'distinct' | 'improvement'
+    difference: string
+    benefit: string
+    comparisons: (Link & { detail: string; kind: 'web' | 'github' })[]
+    service: 'codex' | 'deepseek'
+    query: string
+    ghQuery: string
+    partial: boolean
+    unavailable?: boolean
+    attempt: number
+  }
 }
 declare global {
   interface Window {

@@ -1,5 +1,6 @@
 import { field, reject } from './storage.mjs'
 import { keyPattern, publicUrl, defaults } from './knowledge.mjs'
+import { readWeChat } from './wechat.mjs'
 
 export const models = ['deepseek-flash', 'deepseek-v4-pro']
 const modes = {
@@ -38,6 +39,7 @@ export async function upstream(ctx, path, payload) {
 }
 export async function article(url, ctx) {
   if (!publicUrl(url)) reject(400, '请粘贴完整的 HTTP 或 HTTPS 网址。')
+  if (new URL(url).hostname === 'mp.weixin.qq.com') return readWeChat(url, ctx)
   const { title, content } = await upstream(ctx, 'v1/tools/fetch', { url })
   if (!content?.trim() || /环境异常|请完成验证|访问过于频繁|内容已被发布者删除/.test(content.slice(0, 300)))
     reject(422, '未读取到文章，可粘贴正文或截图并保留链接。')

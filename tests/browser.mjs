@@ -36,6 +36,58 @@ try {
   await field('笔记正文').waitFor()
   await snap('home')
   assert.equal((await state()).notes.length, 0)
+  await click('文章链接')
+  await page.getByPlaceholder('公众号、今日头条或其他网页链接').fill('https://mp.weixin.qq.com/s/synthetic')
+  await btn('提取文章').waitFor()
+  await page.getByText(/无需 DeepSeek 密钥/).waitFor()
+  await page.keyboard.press('Escape')
+  const repo = { name: 'sample/reading', url: 'https://github.com/sample/reading', summary: '读书卡片' }
+  await page.route('**/api/github', (route) => {
+    const { action } = route.request().postDataJSON()
+    return route.fulfill({
+      json:
+        action === 'mine'
+          ? { login: 'sample', repos: [repo] }
+          : action === 'read'
+            ? { ...repo, text: '每次复习一组单词。' }
+            : {
+                repos: [repo],
+                code: [
+                  {
+                    name: 'sample/reading/cards.ts',
+                    url: repo.url + '/blob/main/cards.ts',
+                    summary: 'const cards = []',
+                  },
+                ],
+              },
+    })
+  })
+  await click('GitHub')
+  await click('我的公开仓库')
+  const card = page.locator('.github-view .result').first()
+  await card.click()
+  await page.getByText('每次复习一组单词。').waitFor()
+  await click('返回')
+  await field('公开项目检索词').fill('flashcard study')
+  await click('搜索公开项目和代码')
+  await page.locator('.github-view .result').filter({ hasText: 'cards.ts' }).click()
+  await page.getByText(/const cards =/).waitFor()
+  await page.keyboard.press('Escape')
+  assert.equal(await field('笔记正文').inputValue(), '')
+  await page.setViewportSize({ width: 390, height: 800 })
+  await click('GitHub')
+  await click('我的公开仓库')
+  await card.waitFor()
+  await fits()
+  await snap('github-mobile')
+  await card.click()
+  await click('添加到草稿')
+  assert.match(await field('笔记正文').inputValue(), /每次复习/)
+  assert.equal((await state()).notes.length, 0)
+  await page.unroute('**/api/github')
+  page.once('dialog', (d) => d.accept())
+  await page.reload()
+  await field('笔记正文').waitFor()
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 800 })
     await fits()
