@@ -36,11 +36,21 @@ export function createUpdates(win, directory, present, canInstall, autoCheck) {
   client.disableWebInstaller = true
   client.allowDowngrade = false
   client.logger = null
-  let busy = false, notice, installing = false
-  const message = (message, detail = '', accept) => dialog.showMessageBox(win, {
-    type: accept ? 'question' : 'info', title: 'IdeaBook · 软件更新', message, detail,
-    buttons: accept ? ['稍后', accept] : ['知道了'], defaultId: 0, cancelId: 0,
-  }).then(({ response }) => response === 1)
+  let busy = false,
+    notice,
+    installing = false
+  const message = (message, detail = '', accept) =>
+    dialog
+      .showMessageBox(win, {
+        type: accept ? 'question' : 'info',
+        title: 'IdeaBook · 软件更新',
+        message,
+        detail,
+        buttons: accept ? ['稍后', accept] : ['知道了'],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      .then(({ response }) => response === 1)
   client.on('error', () => {
     if (installing) void message('无法启动安装程序，请从 GitHub Releases 手动安装。')
   })
@@ -59,25 +69,38 @@ export function createUpdates(win, directory, present, canInstall, autoCheck) {
         if (manual) await message(`IdeaBook ${app.getVersion()} 已是最新版本。`)
         return
       }
-      const { version, releaseNotes, files: [file] } = result.updateInfo
+      const {
+        version,
+        releaseNotes,
+        files: [file],
+      } = result.updateInfo
       if (!manual) {
         if (Notification.isSupported()) {
-          notice = new Notification({ title: `IdeaBook ${version} 可用`, body: '点击查看更新说明并选择是否下载。' })
+          notice = new Notification({
+            title: `IdeaBook ${version} 可用`,
+            body: '点击查看更新说明并选择是否下载。',
+          })
           notice.on('click', () => void check())
           notice.show()
         }
         return
       }
-      if (!await message(`发现新版本 ${version}`, releaseNotes, `下载 ${Math.ceil(file.size / 1048576)} MB`)) return
+      if (!(await message(`发现新版本 ${version}`, releaseNotes, `下载 ${Math.ceil(file.size / 1048576)} MB`)))
+        return
       failure = '下载失败或安装包校验不通过，已取消本次更新。'
       win.setProgressBar(2)
       const [path] = await client.downloadUpdate()
       win.setProgressBar(-1)
       if (path !== client.installerPath) throw Error('Unexpected installer')
       if (!canInstall()) return await message('请先保存草稿并关闭独立运行的网页服务，再重新检查更新。')
-      if (!await message(`准备安装 IdeaBook ${version}`,
-        '请先保存其他窗口的草稿。将把完整数据库备份到笔记目录的 backups 文件夹，验证成功后退出并启动安装程序。',
-        '备份并安装')) return
+      if (
+        !(await message(
+          `准备安装 IdeaBook ${version}`,
+          '请先保存其他窗口的草稿。将把完整数据库备份到笔记目录的 backups 文件夹，验证成功后退出并启动安装程序。',
+          '备份并安装',
+        ))
+      )
+        return
       win.setEnabled(false)
       try {
         if (!canInstall()) return

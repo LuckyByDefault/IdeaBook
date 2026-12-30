@@ -4,20 +4,52 @@ import { join } from 'node:path'
 import { installerName } from '../desktop/manifest.mjs'
 
 const root = new Set([
-  '.dockerignore', '.env.example', '.gitignore', '.gitattributes', 'Caddyfile', 'compose.yaml', 'Dockerfile',
-  'index.html', 'package.json', 'package-lock.json', 'README.md', 'README.en.md', 'CHANGELOG.md',
-  'LICENSE', 'SECURITY.md', 'CONTRIBUTING.md', 'tsconfig.json', 'vite.config.ts', '启动笔记.cmd',
-  'public/mark.svg', 'desktop/ideabook.ico', 'desktop/app-update.yml', '.github/workflows/windows.yml',
+  '.dockerignore',
+  '.env.example',
+  '.gitignore',
+  '.gitattributes',
+  'Caddyfile',
+  'compose.yaml',
+  'Dockerfile',
+  'index.html',
+  'package.json',
+  'package-lock.json',
+  'README.md',
+  'README.en.md',
+  'CHANGELOG.md',
+  'LICENSE',
+  'SECURITY.md',
+  'CONTRIBUTING.md',
+  'tsconfig.json',
+  'vite.config.ts',
+  '启动笔记.cmd',
+  'public/mark.svg',
+  'desktop/ideabook.ico',
+  'desktop/app-update.yml',
+  '.github/workflows/windows.yml',
   '.github/pull_request_template.md',
 ])
-const source = /^(?:(?:server|scripts|tests)\/[\w.-]+\.mjs|desktop\/[\w.-]+\.[cm]js|src\/[\w.-]+\.(?:tsx?|css)|\.github\/ISSUE_TEMPLATE\/[\w-]+\.md)$/
+const source =
+  /^(?:(?:server|scripts|tests)\/[\w.-]+\.mjs|desktop\/[\w.-]+\.[cm]js|src\/[\w.-]+\.(?:tsx?|css)|\.github\/ISSUE_TEMPLATE\/[\w-]+\.md)$/
 const sensitive = [
-  ['local path', /(?:[a-z]:[\\/]+(?:users|project|documents and settings|work|repos|dev)[\\/]+|\/(?:Users|home)\/[\w.-]+\/)/i],
-  ['access token', /(?:\bsk-[\w-]{20,}|gh[pousr]_[a-zA-Z0-9]{25,}|github_pat_[\w]{35,}|AKIA[A-Z0-9]{16}|npm_[A-Za-z0-9]{30,})/],
+  [
+    'local path',
+    /(?:[a-z]:[\\/]+(?:users|project|documents and settings|work|repos|dev)[\\/]+|\/(?:Users|home)\/[\w.-]+\/)/i,
+  ],
+  [
+    'access token',
+    /(?:\bsk-[\w-]{20,}|gh[pousr]_[a-zA-Z0-9]{25,}|github_pat_[\w]{35,}|AKIA[A-Z0-9]{16}|npm_[A-Za-z0-9]{30,})/,
+  ],
   ['private key', /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|MC4CAQAwBQYDK2VwBCIEI[A-Za-z0-9+/]{40,}/],
   ['URL credentials', /https?:\/\/[^\s/@:]+:[^\s/@]+@/],
-  ['environment secret', /^[ \t]*(?:DEEPSEEK_API_KEY|APP_PASSWORD|NUTSTORE_(?:EMAIL|PASSWORD)|IDEABOOK_UPDATE_KEY)[ \t]*=[ \t]*\S+/m],
-  ['personal email', /\b[\w.+-]+@(?!example\.(?:com|net|org)\b|users\.noreply\.github\.com\b)[\w.-]+\.[a-z]{2,}\b/i],
+  [
+    'environment secret',
+    /^[ \t]*(?:DEEPSEEK_API_KEY|APP_PASSWORD|NUTSTORE_(?:EMAIL|PASSWORD)|IDEABOOK_UPDATE_KEY)[ \t]*=[ \t]*\S+/m,
+  ],
+  [
+    'personal email',
+    /\b[\w.+-]+@(?!example\.(?:com|net|org)\b|users\.noreply\.github\.com\b)[\w.-]+\.[a-z]{2,}\b/i,
+  ],
 ]
 function inspect(path, bytes, vendor = false) {
   if (bytes.includes('SQLite format 3\0')) throw Error('Database detected in ' + path)
@@ -27,14 +59,19 @@ function inspect(path, bytes, vendor = false) {
   for (const [kind, pattern] of sensitive) {
     if (vendor && kind === 'personal email') continue
     // The npm deprecation notice for glob contains its maintainer's support address.
-    const input = path === 'package-lock.json' && kind === 'personal email'
-      ? text.replaceAll('by contacting i' + '@izs.me', '')
-      : text
+    const input =
+      path === 'package-lock.json' && kind === 'personal email'
+        ? text.replaceAll('by contacting i' + '@izs.me', '')
+        : text
     if (pattern.test(input)) throw Error('Review ' + kind + ' in ' + path)
   }
   if (path === '.env.example') {
     for (const line of text.split(/\r?\n/)) {
-      if (line && !line.startsWith('#') && !/^(?:HOST=127\.0\.0\.1|PORT=3210|DATA_DIR=\.\/data|DEEPSEEK_MODEL=[\w-]+|[A-Z_]+=)$/.test(line))
+      if (
+        line &&
+        !line.startsWith('#') &&
+        !/^(?:HOST=127\.0\.0\.1|PORT=3210|DATA_DIR=\.\/data|DEEPSEEK_MODEL=[\w-]+|[A-Z_]+=)$/.test(line)
+      )
         throw Error('Unexpected configuration template value')
     }
   }
@@ -79,33 +116,65 @@ if (process.argv.includes('--package')) {
   const dir = 'release/windows'
   const resources = join(dir, 'win-unpacked', 'resources')
   const archive = join(resources, 'app.asar')
-  const allowed = new Set(['app.asar', 'default_app.asar', 'app-update.yml', 'mcp.mjs', 'elevate.exe'])
+  const allowed = new Set([
+    'app.asar',
+    'default_app.asar',
+    'app-update.yml',
+    'mcp.mjs',
+    'elevate.exe',
+    'LICENSE.txt',
+    'third-party.md',
+  ])
   for (const name of readdirSync(resources)) {
     if (!allowed.has(name)) throw Error('Unexpected resource ' + name)
   }
-  for (const [file, path] of [['app-update.yml','desktop/app-update.yml'], ['mcp.mjs','server/mcp.mjs']]) {
-    const normalized = readFileSync(join(resources, file), 'utf8').replaceAll('\r\n','\n')
+  const notices = readFileSync(join(resources, 'third-party.md'))
+  inspect('third-party.md', notices, true)
+  if (!notices.toString().includes('## react - ') || !notices.equals(readFileSync('dist/third-party.md')))
+    throw Error('Missing third-party licenses')
+  for (const [file, path] of [
+    ['app-update.yml', 'desktop/app-update.yml'],
+    ['mcp.mjs', 'server/mcp.mjs'],
+    ['LICENSE.txt', 'LICENSE'],
+  ]) {
+    const normalized = readFileSync(join(resources, file), 'utf8').replaceAll('\r\n', '\n')
     if (normalized !== tracked.get(path).toString()) throw Error('Untracked resource content ' + file)
   }
   const paths = new Set()
   for (const entry of listPackage(archive)) {
-    const path = entry.replaceAll('\\','/').replace(/^\//, '')
+    const path = entry.replaceAll('\\', '/').replace(/^\//, '')
     const native = join(...path.split('/'))
     const stat = statFile(archive, native, false)
     if (stat.files) continue
-    if (stat.link || stat.unpacked || /(?:^|\/)(?:\.env[^/]*|workspace\.json|chatgpt-registration\.json|[^/]+\.(?:sqlite.*|db|pem|dpapi|pfx|key|log|bak|zip))$/i.test(path))
+    if (
+      stat.link ||
+      stat.unpacked ||
+      /(?:^|\/)(?:\.env[^/]*|workspace\.json|chatgpt-registration\.json|[^/]+\.(?:sqlite.*|db|pem|dpapi|pfx|key|log|bak|zip))$/i.test(
+        path,
+      )
+    )
       throw Error('Unsafe package entry ' + path)
     paths.add(path)
     if (path.startsWith('node_modules/')) continue
-    if (!(path === 'package.json' || /^(?:server|desktop)\/[\w.-]+\.(?:[cm]js|ico)$/.test(path) ||
-        /^dist\/(?:index\.html|mark\.svg|assets\/[\w.-]+\.(?:js|mjs|css|wasm))$/.test(path)))
+    if (
+      !(
+        path === 'package.json' ||
+        /^(?:server|desktop)\/[\w.-]+\.(?:[cm]js|ico)$/.test(path) ||
+        /^dist\/(?:index\.html|mark\.svg|assets\/[\w.-]+\.(?:js|mjs|css|wasm))$/.test(path)
+      )
+    )
       throw Error('Unexpected app file ' + path)
     const bytes = extractFile(archive, native)
     inspect(path, bytes, path.startsWith('dist/'))
     if (/^(server|desktop)\//.test(path) && !bytes.equals(tracked.get(path)))
       throw Error('Untracked app content in ' + path)
   }
-  for (const file of ['desktop/updates.mjs', 'desktop/manifest.mjs', 'node_modules/electron-updater/package.json', 'dist/index.html'])
+  for (const file of [
+    'desktop/updates.mjs',
+    'desktop/manifest.mjs',
+    'node_modules/electron-updater/package.json',
+    'dist/index.html',
+  ])
     if (!paths.has(file)) throw Error('Missing runtime file ' + file)
   const installers = readdirSync(dir).filter((name) => /^IdeaBook-Setup-.*-x64\.exe$/.test(name))
   if (!installers.includes(installerName(pkg.version)) || (process.env.CI && installers.length !== 1))
