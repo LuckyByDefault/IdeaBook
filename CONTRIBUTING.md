@@ -24,7 +24,7 @@ git push origin v1.2.1
 ```
 
 3. [Actions](https://github.com/LuckyByDefault/IdeaBook/actions) 会从干净的检出目录构建、测试、检查并传递单个安装包。独立发布任务确认标签指向主分支历史、版本与标签一致，生成签名清单、SHA-256 和说明，再将草稿发布到 [Releases](https://github.com/LuckyByDefault/IdeaBook/releases)。常规提交和 PR 不发布。发布后在测试工作区验证旧版升级。发布过的版本保留原标签和安装包，修复另发新版本。
-4. 出现严重问题先撤下有问题的发行版，把最近稳定版设为 Latest。客户端不自动降级。按 README 的恢复步骤保留现有工作区，并使用匹配版本的快照验证恢复，尽快发布修复版。
+4. 出现严重问题先撤下有问题的发行版，把最近稳定版设为 Latest。客户端不自动降级。按[使用指南中的恢复步骤](docs/guide.md#更新与恢复)保留现有工作区，并使用匹配版本的快照验证恢复，尽快发布修复版。
 
 ## 独立发行
 

@@ -16,6 +16,8 @@ const root = new Set([
   'package-lock.json',
   'README.md',
   'README.en.md',
+  'docs/guide.md',
+  'docs/guide.en.md',
   'CHANGELOG.md',
   'LICENSE',
   'SECURITY.md',
