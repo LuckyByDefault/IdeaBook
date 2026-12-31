@@ -8,4 +8,6 @@
 
 本机 GitHub 资料功能通过已登录的 GitHub CLI 发起只读请求，仅支持公开项目。公开网页查重默认关闭。启用后，主题词会发送给所选搜索服务，可选附加 GitHub 检索。自动过滤无法确保完全脱敏。请为涉及个人生活、工作或健康的记录谨慎选择取材目录。查重范围与发送内容详见[指南](docs/guide.md)。
 
+分步处理会在服务间传递结果。读图服务收到图片和文件名，整理服务收到图像解读、当前材料及检索摘录。研究助手将确认过的检索词发送给选定服务。Kimi Code 使用本机 CLI 的配置和登录，可能保留会话记录，请在共用账号或设备上谨慎使用。Kimi 与 DeepSeek 密钥分开保存。定时推送的服务选择独立于编辑器。
+
 Report vulnerabilities privately via [GitHub Security Advisories](https://github.com/LuckyByDefault/IdeaBook/security/advisories/new). The latest stable version receives security fixes. Include the version and a minimal synthetic reproduction. Omit personal paths, tokens, notes, databases, logs and screenshots with identifying information. Protect your unencrypted local library and backups. Agent approvals apply only to this application's MCP interface. GitHub receives normal network metadata during update checks.

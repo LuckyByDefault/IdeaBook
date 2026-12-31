@@ -3,7 +3,7 @@ import { Clock3, Database, Download, KeyRound, Settings2, Sparkles } from 'lucid
 import { api, message, type Library, type Settings as Config, type Prefs } from './model'
 import { exportAll } from './Share'
 import { Modal, ModalHeader } from './Controls'
-import { Connections } from './Models'
+import { Connections, useEngine } from './Models'
 import { AccessSettings } from './Agents'
 export function Connect({
   close,
@@ -93,6 +93,12 @@ export function Settings({
   logout: () => Promise<void>
 }) {
   const [tab, go] = useState<keyof typeof tabs>(initial)
+  const routing = useEngine(db.settings)
+  const [connection, configure] = useState(routing.engine)
+  const [kimiKey, enterKimi] = useState(''),
+    [kimiModel, chooseKimi] = useState(db.settings.kimiModel || 'kimi-k3.2-flash')
+  const [kimiPersist, rememberKimi] = useState(false),
+    [kimiClear, eraseKimi] = useState(false)
   const [persist, remember] = useState(false)
   const [key, set] = useState(''),
     [model, choose] = useState(db.settings.model),
@@ -113,6 +119,14 @@ export function Settings({
     }
   }
   async function apply() {
+    if (s.local && (kimiKey.trim() || kimiModel !== s.kimiModel || kimiClear || kimiPersist)) {
+      const settings = await api<Config>('kimi', {
+        model: kimiModel,
+        key: kimiClear ? '' : kimiKey.trim() || undefined,
+        persist: kimiClear ? !s.kimiSession && s.kimiSaved : kimiPersist,
+      })
+      load({ ...db, settings })
+    }
     if (clear || key.trim() || persist || model !== db.settings.model) {
       const settings = await api<Config>('settings', {
         model,
@@ -143,66 +157,135 @@ export function Settings({
         {tab === 'access' && <AccessSettings db={db} load={load} />}
         {tab === 'settings' && (
           <>
-            {s.local && <Connections s={s} refresh={refresh} />}
-            <h3>
-              <KeyRound />
-              DeepSeek API Key
-              <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">
-                获取密钥 ↗
-              </a>
-            </h3>
-            <input
-              type="password"
-              aria-label="DeepSeek API Key"
-              autoComplete="off"
-              value={key}
-              onChange={(e) => {
-                set(e.target.value)
-                erase(false)
-              }}
-              placeholder={s.configured && !clear ? '已配置，输入新密钥可替换' : 'sk-…'}
-            />
-            {s.canSave && !clear && (
-              <label>
+            {s.local && <Connections s={s} refresh={refresh} engine={connection} configure={configure} />}
+            {s.local && connection === 'kimi' && (
+              <>
+                <h3>
+                  <KeyRound />
+                  Kimi API Key{' '}
+                  <a href="https://platform.moonshot.cn/console/api-keys" target="_blank" rel="noreferrer">
+                    获取密钥 ↗
+                  </a>
+                </h3>
                 <input
-                  type="checkbox"
-                  disabled={!s.session && !key.trim()}
-                  checked={persist}
-                  onChange={(e) => remember(e.target.checked)}
+                  type="password"
+                  autoComplete="off"
+                  aria-label="Kimi API Key"
+                  value={kimiKey}
+                  placeholder={
+                    s.kimiConfigured && !kimiClear ? '已配置，输入新密钥可替换' : '粘贴月之暗面开放平台密钥'
+                  }
+                  onChange={(e) => {
+                    enterKimi(e.target.value)
+                    eraseKimi(false)
+                  }}
                 />
-                在本机长期保存{!key && s.session ? '当前会话密钥' : '新密钥'}（Windows 凭据管理器）
-              </label>
+                <label>
+                  使用模型
+                  <select aria-label="Kimi 模型" value={kimiModel} onChange={(e) => chooseKimi(e.target.value)}>
+                    <option value="kimi-k3.2-flash">Kimi K3.2 Flash</option>
+                    <option value="kimi-k3.1-pro">Kimi K3.1 Pro</option>
+                    <option value="kimi-k2.5">Kimi K2.5</option>
+                  </select>
+                </label>
+                {s.kimiCanSave && !kimiClear && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={kimiPersist}
+                      disabled={!s.kimiSession && !kimiKey.trim()}
+                      onChange={(e) => rememberKimi(e.target.checked)}
+                    />
+                    在本机长期保存 Kimi 密钥（Windows 凭据管理器）
+                  </label>
+                )}
+                {(s.kimiSaved || s.kimiSession) && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      eraseKimi(!kimiClear)
+                      enterKimi('')
+                      rememberKimi(false)
+                    }}
+                  >
+                    {kimiClear ? '撤销移除' : s.kimiSession ? '移除 Kimi 会话密钥' : '移除 Kimi 本机密钥'}
+                  </button>
+                )}
+                <small>
+                  {s.kimiSession
+                    ? '正在使用会话密钥。'
+                    : s.kimiSaved
+                      ? '正在使用本机保存的密钥。'
+                      : s.kimiConfigured
+                        ? '正在使用环境变量密钥。'
+                        : ''}
+                  默认仅保留在当前会话中，模型与检索可能按量计费。
+                </small>
+              </>
             )}
-            {s.vaultError && <small>本机凭据管理器暂不可用。</small>}
-            {(s.session || s.savedKey) && (
-              <button
-                className="link"
-                onClick={() => {
-                  erase(!clear)
-                  set('')
-                }}
-              >
-                {clear ? '撤销移除' : s.session ? '移除会话密钥' : '移除本机保存的密钥'}
-              </button>
+            {connection === 'deepseek' && (
+              <>
+                <h3>
+                  <KeyRound />
+                  DeepSeek API Key
+                  <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">
+                    获取密钥 ↗
+                  </a>
+                </h3>
+                <input
+                  type="password"
+                  aria-label="DeepSeek API Key"
+                  autoComplete="off"
+                  value={key}
+                  onChange={(e) => {
+                    set(e.target.value)
+                    erase(false)
+                  }}
+                  placeholder={s.configured && !clear ? '已配置，输入新密钥可替换' : 'sk-…'}
+                />
+                {s.canSave && !clear && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={!s.session && !key.trim()}
+                      checked={persist}
+                      onChange={(e) => remember(e.target.checked)}
+                    />
+                    在本机长期保存{!key && s.session ? '当前会话密钥' : '新密钥'}（Windows 凭据管理器）
+                  </label>
+                )}
+                {s.vaultError && <small>本机凭据管理器暂不可用。</small>}
+                {(s.session || s.savedKey) && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      erase(!clear)
+                      set('')
+                    }}
+                  >
+                    {clear ? '撤销移除' : s.session ? '移除会话密钥' : '移除本机保存的密钥'}
+                  </button>
+                )}
+                <p>
+                  {s.session
+                    ? '当前为会话密钥。'
+                    : s.savedKey
+                      ? '已保存在 Windows 凭据管理器。'
+                      : s.envKey
+                        ? '正在使用 .env 配置。'
+                        : '尚未配置 DeepSeek。'}
+                  默认仅当前会话有效，最长七天。密钥优先级为会话、本机长期保存、.env。DeepSeek 按量计费。
+                </p>
+                <label>
+                  文字整理模型
+                  <select value={model} onChange={(e) => choose(e.target.value)}>
+                    <option value="deepseek-flash">DeepSeek Flash</option>
+                    <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+                  </select>
+                </label>
+                <small>含图草稿自动使用支持图片识别的 Flash。</small>
+              </>
             )}
-            <p>
-              {s.session
-                ? '当前为会话密钥。'
-                : s.savedKey
-                  ? '已保存在 Windows 凭据管理器。'
-                  : s.envKey
-                    ? '正在使用 .env 配置。'
-                    : '尚未配置 DeepSeek。'}
-              默认仅当前会话有效，最长七天。密钥优先级为会话、本机长期保存、.env。DeepSeek 按量计费。
-            </p>
-            <label>
-              文字整理模型
-              <select value={model} onChange={(e) => choose(e.target.value)}>
-                <option value="deepseek-flash">DeepSeek Flash</option>
-                <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
-              </select>
-            </label>
-            <small>含图草稿自动使用支持图片识别的 Flash。</small>
             {s.locked && (
               <button className="link" onClick={() => run(logout)}>
                 退出登录

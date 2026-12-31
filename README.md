@@ -11,7 +11,7 @@
 ## 安装与使用
 
 1. 打开 **[Windows x64 最新版下载页](https://github.com/LuckyByDefault/IdeaBook/releases/latest)**，在 **Assets** 中下载并运行 `IdeaBook-Setup-版本号-x64.exe`。
-2. 如需 AI 整理，在 **设置 → 模型** 连接 DeepSeek、ChatGPT 或 Codex。
+2. 在 **设置 → 模型** 连接 ChatGPT、Codex、Kimi Code、Kimi 或 DeepSeek。输入框可统一选择服务，也可点 **分步** 分别指定读图、检索与整理。
 3. 放入想法和资料，选 **AI 整理** 或 **直接保存**，核对草稿后点 **确认保存**。
 
 笔记默认保存在本机。使用 AI 时，所选服务会收到本次处理的材料。

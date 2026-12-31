@@ -1,7 +1,7 @@
 import { Cron } from 'croner'
 import { chat, guard } from './deepseek.mjs'
 import { field, reject } from './storage.mjs'
-import { compareIdea, keywords } from './research.mjs'
+import { compareIdea, keywords, engines } from './research.mjs'
 
 const lenses = [
   '把另一个领域的做法移植到当前问题，指出迁移条件',
@@ -126,6 +126,7 @@ function candidate(result, selection, repo, engine, model) {
 
 async function propose({
   generate,
+  judge,
   day,
   now,
   material,
@@ -185,16 +186,26 @@ async function propose({
       }
       signal.throwIfAborted()
       progress('正在比较已有做法和实际改进…')
-      const review = await compareIdea({ idea, evidence, generate, history: prior })
+      const review = await compareIdea({ idea, evidence, generate: judge.generate, history: prior })
       signal.throwIfAborted()
       if (!review) continue
-      idea.review = { ...review, query, ghQuery, partial, unavailable, service: config.web, attempt: i + 1 }
+      idea.review = {
+        ...review,
+        query,
+        ghQuery,
+        partial,
+        unavailable,
+        service: config.web,
+        judge: config.judge || config.engine,
+        judgeModel: judge.model,
+        attempt: i + 1,
+      }
       if (review.verdict === 'distinct') return idea
       improvement ??= idea
     } catch (e) {
       signal.throwIfAborted()
       if (!config.web || !e.status) throw e
-      if (e.status !== 422 && e.status !== 400) {
+      if (e.status !== 422 && !(e.status === 400 && e.message.includes('检索词'))) {
         if (improvement && e.status === 502) return improvement
         throw e
       }
@@ -247,12 +258,14 @@ export function dailyService({
       typeof data.enabled !== 'boolean' ||
       typeof data.time !== 'string' ||
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(data.time) ||
-      !['chatgpt', 'codex'].includes(data.engine)
+      !engines.includes(data.engine)
     )
       reject(400, '请检查时间与模型。')
     const folder = field(data.folder, 64, '范围', true)
     const web = data.web ?? ''
-    if (!['', 'codex', 'deepseek'].includes(web)) reject(400, '请选择查重服务。')
+    const judge = web ? (data.judge ?? '') : ''
+    if (![web, judge].every((value) => value === '' || engines.includes(value)))
+      reject(400, '请选择查重和对比服务。')
     const project = field(data.project ?? '', 150, '仓库名称', true)
     if (project && !/^[\w-]+\/[\w.-]+$/.test(project)) reject(400, '请从列表中选择公开仓库。')
     if (folder && !db.snapshot().folders.some((f) => f.id === folder)) reject(400, '所选目录已不存在。')
@@ -262,6 +275,7 @@ export function dailyService({
       engine: data.engine,
       folder,
       web,
+      judge,
       project,
       learn: !!web && data.learn === true,
       since: dateKey(clock()),
@@ -279,9 +293,10 @@ export function dailyService({
       day = dateKey(now)
     if (store.has(day)) return
     if (!manual && (!due(config, now, store.has) || attempted === day)) return
-    const owner = manual || sessionFor(config.engine)
+    const needsGPT = [config.engine, config.web, config.web && config.judge].includes('chatgpt')
+    const owner = manual || sessionFor(needsGPT ? 'chatgpt' : config.engine)
     if (!owner || owner.pending) return
-    if (config.engine === 'chatgpt' && !owner.gpt?.models?.length) {
+    if (needsGPT && !owner.gpt?.models?.length) {
       if (!waiting) {
         waiting = true
         failure = '请在「设置 → 模型」连接 ChatGPT，连接后可继续生成。'
@@ -321,7 +336,12 @@ export function dailyService({
     notify()
     try {
       const settings = config
-      const { model, generate } = await context(owner, engine, signal)
+      const creator = await context(owner, engine, signal)
+      const { model, generate } = creator
+      const judge =
+        settings.web && settings.judge && settings.judge !== engine
+          ? await context(owner, settings.judge, signal)
+          : creator
       signal.throwIfAborted()
       const repo = settings.project ? await github.read(settings.project, signal, true) : null
       if (repo && selection.length === 3) selection.pop()
@@ -340,6 +360,7 @@ export function dailyService({
       if (repo) material.push({ 编号: selection.length + 1, 标题: repo.name, 正文: repo.text.slice(0, 1800) })
       const idea = await propose({
         generate,
+        judge,
         day,
         now,
         material,
@@ -351,7 +372,9 @@ export function dailyService({
         prior,
         signal,
         github,
-        search: settings.web ? research(owner, engine === 'codex' ? model : undefined, signal) : undefined,
+        search: settings.web
+          ? research(owner, engine === 'codex' ? model : undefined, signal, settings.web)
+          : undefined,
         progress(value) {
           stage = value
           notify()

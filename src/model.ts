@@ -35,6 +35,14 @@ export type Prefs = {
   backupAt?: number
 }
 export type AgentRequest = { id: string; client: string; query: string; purpose: string; expires: number }
+export const labels = {
+  deepseek: 'DeepSeek',
+  chatgpt: 'ChatGPT',
+  codex: 'Codex',
+  kimicode: 'Kimi Code',
+  kimi: 'Kimi',
+}
+export type Engine = keyof typeof labels
 export type Settings = {
   daily?: DailyConfig & {
     today: string
@@ -51,6 +59,12 @@ export type Settings = {
   chatgpt: { id: string; name: string }[]
   chatgptError?: string
   codex: boolean
+  kimiCode?: boolean
+  kimiConfigured?: boolean
+  kimiSession?: boolean
+  kimiCanSave?: boolean
+  kimiSaved?: boolean
+  kimiModel?: string
   savedKey: boolean
   canSave: boolean
   vaultError: boolean
@@ -65,9 +79,10 @@ export type Settings = {
 export type DailyConfig = {
   enabled: boolean
   time: string
-  engine: 'codex' | 'chatgpt'
+  engine: Engine
   folder: string
-  web?: '' | 'codex' | 'deepseek'
+  web?: '' | Engine
+  judge?: '' | Engine
   learn?: boolean
   project?: string
 }
@@ -88,7 +103,9 @@ export type DailyIdea = {
     difference: string
     benefit: string
     comparisons: (Link & { detail: string; kind: 'web' | 'github' })[]
-    service: 'codex' | 'deepseek'
+    service: Engine
+    judge?: Engine
+    judgeModel?: string
     query: string
     ghQuery: string
     partial: boolean

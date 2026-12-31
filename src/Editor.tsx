@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { PaperPlane } from './Art'
-import { Picker, useEngine } from './Models'
+import { Picker, useEngine, ready, EngineOptions } from './Models'
 import { GitHubImport } from './GitHub'
 import { Modal, ModalHeader, RenderNote } from './Controls'
 import { accept, forAI, isMedia, readDocument, readMedia } from './imports'
@@ -34,6 +34,8 @@ import {
   dayOptions,
   hasData,
   linkUnion,
+  labels,
+  type Engine,
   localProposal,
   mergeInto,
   message,
@@ -96,7 +98,21 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
   const [dragging, drag] = useState(false)
   const [allowContext, consent] = useState(false)
   const [chosen, choose] = useState<string[]>([])
-  const aiModel = useEngine(db.settings)
+  const aiModel = useEngine(db.settings, d.method === 'ai' && reply.trim() ? 'revise' : 'write')
+  const [onceSearch, setSearch] = useState<Engine>()
+  const [onceVision, setVision] = useState<Engine | 'skip'>()
+  const [onceArticle, setArticle] = useState<Engine>()
+  const searchEngine = onceSearch || aiModel.pick('search')
+  const articleEngine = onceArticle || aiModel.pick('article')
+  const vision = onceVision || aiModel.overrides.vision || aiModel.base
+  const hasPictures = d.extra.assets.some((a) => a.mime.startsWith('image/'))
+  const omitImages = vision === 'skip'
+  const route = {
+    ...aiModel.params,
+    vision: hasPictures ? vision : undefined,
+    searchEngine: d.mode === 'research' ? searchEngine : undefined,
+  }
+  const articleAllowed = ['kimi', 'deepseek'].includes(articleEngine)
   const lastEngine = useRef('')
   const text = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -117,6 +133,8 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
   const dirty = hasData(d)
   const assetList = d.extra.assets
   const close = () => {
+    setSearch(undefined)
+    setVision(undefined)
     show(undefined)
     error('')
   }
@@ -196,6 +214,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
     } else importList(list)
   }
   function openLink(value = '') {
+    setArticle(undefined)
     link(value)
     excerpt('')
     show('link')
@@ -206,7 +225,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
     if (!href) return error('请输入完整的 HTTP 或 HTTPS 网址。')
     void run('正在提取文章…', async (signal) => {
       const result = extract
-        ? await api<Link & { content: string }>('article', { url: href }, signal)
+        ? await api<Link & { content: string }>('article', { url: href, engine: articleEngine }, signal)
         : { url: href, title: new URL(href).hostname, content: notes }
       if (signal.aborted) return
       add(
@@ -221,7 +240,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
   function begin(ai: boolean) {
     consent(false)
     choose([])
-    if (!ai && d.mode === 'research') return error('研究助手需要连接 DeepSeek，请切换为思维辅助或先配置密钥。')
+    if (!ai && d.mode === 'research') return error('研究助手需要联网检索，请切换为思维辅助或先连接服务。')
     if (!dirty) return error('请先写下想法，或添加一份资料。')
     if (ai && d.mode === 'research') {
       search(query || titleFor(d))
@@ -236,7 +255,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
   }
   function organize(ai: boolean) {
     if (ai && !aiModel.ready && aiModel.engine !== 'deepseek') return settings()
-    if (ai && !dialog && lastEngine.current !== JSON.stringify(aiModel.params)) return begin(true)
+    if (ai && !dialog && lastEngine.current !== JSON.stringify(route)) return begin(true)
     close()
     void run(ai ? aiModel.label + ' 正在梳理…' : '正在整理…', async (signal) => {
       const source = d.source || d.content || titleFor(d)
@@ -244,7 +263,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
       let result: Proposal
       if (ai) {
         const images = []
-        for (const a of assetList.filter((x) => x.mime.startsWith('image/')).slice(0, 32)) {
+        for (const a of (omitImages ? [] : assetList).filter((x) => x.mime.startsWith('image/')).slice(0, 32)) {
           if (signal.aborted) return
           images.push(await forAI(a))
         }
@@ -258,7 +277,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
             images,
             feedback,
             merge: !!d.integrating,
-            ...aiModel.params,
+            ...route,
             includeLibrary: allowContext,
             related: allowContext ? chosen : [],
             draft: { title: d.title, folder: d.folder, content: d.content },
@@ -274,7 +293,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
         }
       } else result = localProposal(d)
       if (signal.aborted) return
-      if (ai) lastEngine.current = JSON.stringify(aiModel.params)
+      if (ai) lastEngine.current = JSON.stringify(route)
       remember(d)
       patch({
         ...d,
@@ -503,7 +522,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
               </button>
               <i />
               {typeMenu}
-              <Picker s={db.settings} />
+              <Picker s={db.settings} disabled={!!working} />
               <span className="grow" />
               <button className="manual" onClick={manual} disabled={!!working}>
                 直接保存
@@ -783,7 +802,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
             {!dialog && alert}
             <footer>
               {typeMenu}
-              <Picker s={db.settings} />
+              <Picker s={db.settings} disabled={!!working} />
               <span className="grow" />
               {organizeBtn}
               <button className="primary" disabled={!!working || stale} onClick={submit}>
@@ -838,8 +857,26 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
             <p>
               {wechat
                 ? '直接从微信读取公开文章的文字，无需 DeepSeek 密钥。若微信要求验证，请粘贴正文或添加截图。'
-                : '公众号公开文章可直接读取。提取其他网页会将网址交给 DeepSeek，也可手动粘贴正文。'}
+                : '公众号公开文章可直接读取。提取其他网页会将网址交给下方服务，也可直接粘贴正文。'}
             </p>
+            {!wechat && db.settings.local && (
+              <label className="plan-row">
+                本次网页提取
+                <select
+                  aria-label="本次网页提取"
+                  disabled={!!working}
+                  value={articleAllowed ? articleEngine : ''}
+                  onChange={(e) => setArticle(e.target.value as Engine)}
+                >
+                  {!articleAllowed && (
+                    <option value="" disabled>
+                      另选提取服务
+                    </option>
+                  )}
+                  <EngineOptions s={db.settings} only={['kimi', 'deepseek']} />
+                </select>
+              </label>
+            )}
             {working && <p>{working}</p>}
             {alert}
           </div>
@@ -847,13 +884,13 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
             <button className="secondary" disabled={!!working} onClick={() => handleLink(false)}>
               {notes ? '导入正文' : '仅保留网址'}
             </button>
-            {wechat || db.settings.configured ? (
+            {wechat || (articleAllowed && ready(db.settings, articleEngine)) ? (
               <button disabled={!!working} className="primary" onClick={() => handleLink(true)}>
                 提取文章
               </button>
             ) : (
-              <button className="primary" onClick={settings}>
-                配置 DeepSeek
+              <button className="primary" disabled={!articleAllowed} onClick={settings}>
+                {articleAllowed ? '配置 ' + labels[articleEngine] : '请选择提取服务'}
               </button>
             )}
           </footer>
@@ -916,23 +953,68 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
           <ModalHeader close={close}>{modes[d.mode]}</ModalHeader>
           <div className="body stack">
             <p>
-              将本轮输入、草稿、整理规范和最多 32 张缩放图片交给 {aiModel.label}。
-              {aiModel.engine === 'codex'
-                ? '使用本机 Codex 的登录额度，数据会发送给模型。'
-                : aiModel.engine === 'chatgpt'
-                  ? '使用 ChatGPT 套餐 · ' + aiModel.model?.name + '。'
-                  : '含图片时使用 Flash。'}
-              确认保存前不会写入笔记库。
+              本轮文字、草稿和整理规范交给 <strong>{aiModel.label}</strong>
+              {aiModel.engine === 'chatgpt' ? ' · ' + aiModel.model?.name : ''}。确认保存前不会写入笔记库。
             </p>
+            {hasPictures && (
+              <>
+                {db.settings.local && (
+                  <label className="plan-row">
+                    本次读图
+                    <select
+                      aria-label="本次读图"
+                      value={vision}
+                      onChange={(e) => setVision(e.target.value as Engine | 'skip')}
+                    >
+                      {vision === 'kimicode' && (
+                        <option value="kimicode" disabled>
+                          Kimi Code 请另选读图服务
+                        </option>
+                      )}
+                      <option value="skip">只用文字，保留原图</option>
+                      <EngineOptions s={db.settings} only={['chatgpt', 'codex', 'kimi', 'deepseek']} />
+                    </select>
+                  </label>
+                )}
+                <small>
+                  {omitImages
+                    ? '不发送图片，请确保有可用正文。'
+                    : vision === 'kimicode'
+                      ? '请为图片选择读图服务。'
+                      : !ready(db.settings, vision)
+                        ? '请先在设置中连接 ' + labels[vision] + '。'
+                        : '最多 32 张缩放图片发送给 ' +
+                          labels[vision] +
+                          (vision === 'deepseek' ? ' Flash' : '') +
+                          (vision === aiModel.engine ? '。' : '，解读文字交给 ' + aiModel.label + '。')}
+                </small>
+              </>
+            )}
             {research && (
               <>
+                {db.settings.local && (
+                  <label className="plan-row">
+                    本次联网检索
+                    <select
+                      aria-label="本次联网检索"
+                      value={searchEngine}
+                      onChange={(e) => setSearch(e.target.value as Engine)}
+                    >
+                      <EngineOptions s={db.settings} />
+                    </select>
+                  </label>
+                )}
                 <label>本次联网检索词</label>
                 <input data-focus value={query} maxLength={300} onChange={(e) => search(e.target.value)} />
                 <small>
-                  检索词交给 DeepSeek 查找 5 条结果，可能产生额外费用。
-                  {!db.settings.configured && '请先在设置中配置 DeepSeek 密钥。'}
+                  检索词交给 {labels[searchEngine]}。请先删除私密信息。搜索结果交给 {aiModel.label}
+                  ，可能消耗额度。
+                  {!ready(db.settings, searchEngine) && '请先连接该服务或更换本次检索选项。'}
                 </small>
               </>
+            )}
+            {[aiModel.engine, hasPictures && vision, research && searchEngine].includes('kimicode') && (
+              <small>Kimi Code CLI 可能在本机保留会话记录。</small>
             )}
             <label>
               <input type="checkbox" checked={allowContext} onChange={(e) => consent(e.target.checked)} />
@@ -957,7 +1039,11 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
           <footer>
             <button onClick={close}>取消</button>
             <button
-              disabled={research && (!query.trim() || !db.settings.configured)}
+              disabled={
+                (research && (!query.trim() || !ready(db.settings, searchEngine))) ||
+                (hasPictures &&
+                  (omitImages ? !d.content.trim() : vision === 'kimicode' || !ready(db.settings, vision)))
+              }
               className="primary"
               onClick={() => organize(true)}
             >

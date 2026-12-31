@@ -1,5 +1,13 @@
 # IdeaBook 更新记录
 
+## 1.4.0
+
+- 可统一选择 ChatGPT、Codex、Kimi Code、Kimi 或 DeepSeek，也能分别选择读图、联网检索、整理合并、修订、知识库问答和普通网页提取服务。
+- 「研究助手」使用所选检索服务，不再固定请求 DeepSeek。可在每次整理前临时更换检索和读图方式。
+- 每日灵感支持分别指定构思、网页查重和新意评估服务。原有定时任务保持原设置。
+
+Pick one provider or mix providers by step. Kimi API and Kimi Code CLI are separate options. Research and daily comparisons use the selected search service.
+
 ## 1.3.0
 
 - 「文章链接」可直接读取微信公众号公开文章的文字，无需 DeepSeek 密钥。遇到微信验证时可粘贴正文或截图。

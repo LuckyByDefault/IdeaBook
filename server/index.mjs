@@ -5,7 +5,8 @@ import { chatgptConnection } from './chatgpt.mjs'
 import { codexChat, codexModel, findCodex } from './codex.mjs'
 import { dailyService } from './daily.mjs'
 import { githubClient } from './github.mjs'
-import { webResearch } from './research.mjs'
+import { webResearch, engines, searchWeb } from './research.mjs'
+import { findKimiCode, kimiCodeChat, kimiChat, kimiModels } from './kimi.mjs'
 import { createServer } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -14,7 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { openNotebook, field, reject } from './storage.mjs'
 import { readFile } from 'node:fs/promises'
 import { temporary, media } from './media.mjs'
-import { organize, models, answer, article } from './deepseek.mjs'
+import { organize, models, answer, article, chat } from './deepseek.mjs'
 
 const sessionLifetime = 7 * 86400000
 export const workspaceId = (dir) => createHash('sha256').update(resolve(dir).toLowerCase()).digest('hex')
@@ -73,12 +74,71 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
     local && (adapters.vault ?? (process.platform === 'win32' && windowsVault(directory))),
   )
   const codex = local && (adapters.codex ?? env.CODEX_BIN ?? (await findCodex()))
+  const kimiVault = await credentials(
+    local &&
+      (adapters.kimiVault ??
+        (adapters.vault === undefined && process.platform === 'win32' && windowsVault(directory, 'Kimi'))),
+  )
+  const kimiCode = local && (adapters.kimiCode ?? findKimiCode(env.KIMI_CODE_BIN))
   const gpt = chatgptConnection({
     port,
     request: provider === fetch ? undefined : provider,
     notify,
     profileDir: adapters.profileDir,
   })
+  function settingsFor(session, signal, gptModel) {
+    return {
+      signal,
+      request: provider,
+      key: session.key || vault.key() || env.DEEPSEEK_API_KEY,
+      model: session.model,
+      kimiKey: session.kimiKey || kimiVault.key() || env.MOONSHOT_API_KEY,
+      kimiModel: session.kimiModel,
+      kimiCode,
+      kimiExecute: adapters.kimiExecute,
+      gptModel: gptModel
+        ? session.gpt?.models?.find((x) => x.id === gptModel)?.id
+        : session.gpt?.models?.[0]?.id,
+    }
+  }
+  function requireEngine(engine, ctx) {
+    if (!engines.includes(engine) || (!local && engine !== 'deepseek'))
+      reject(400, '此模型连接不可用，请在本机设置中检查。')
+    if (engine === 'chatgpt' && !ctx.gptModel) reject(400, '请先连接 ChatGPT。')
+    if (engine === 'codex' && !codex) reject(400, '请先安装并登录本机 Codex。')
+    if (engine === 'kimicode' && !kimiCode) reject(400, '请先安装并登录本机 Kimi Code CLI。')
+    if (engine === 'kimi' && !ctx.kimiKey) reject(400, '请先配置 Kimi API Key。')
+    if (engine === 'deepseek' && !ctx.key) reject(400, '请先配置 DeepSeek API Key。')
+  }
+  function generator(session, engine, ctx, codexSlug) {
+    requireEngine(engine, ctx)
+    const { signal, gptModel } = ctx
+    switch (engine) {
+      case 'codex':
+        return (system, info, images) =>
+          codexChat(codex, system, info, images, signal, adapters.execute, codexSlug)
+      case 'chatgpt':
+        return (system, info, images) => gpt.chat(session, gptModel, system, info, images, signal)
+      case 'kimicode':
+        return (system, info, images) => kimiCodeChat(ctx, system, info, images)
+      case 'kimi':
+        return (system, info, images) => kimiChat(ctx, system, info, images)
+      case 'deepseek':
+        return async (system, info, images) =>
+          JSON.stringify(
+            await chat({ key: ctx.key, model: ctx.model, signal, request: provider }, system, info, images),
+          )
+    }
+  }
+  function searchContext(session, ctx, model) {
+    return {
+      ...ctx,
+      bin: codex,
+      execute: adapters.execute,
+      model,
+      gptSearch: (system, info) => gpt.chat(session, ctx.gptModel, system, info, [], ctx.signal, true),
+    }
+  }
   const canBackup = !!(env.NUTSTORE_EMAIL && env.NUTSTORE_PASSWORD)
   const github = local && (adapters.github ?? githubClient())
   const daily =
@@ -87,18 +147,10 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
       db,
       notify,
       github,
-      research(session, model, signal) {
-        return (
-          adapters.research ||
-          webResearch({
-            bin: codex,
-            execute: adapters.execute,
-            request: provider,
-            signal,
-            model,
-            key: session.key || vault.key() || env.DEEPSEEK_API_KEY,
-          })
-        )
+      research(session, model, signal, service) {
+        const ctx = settingsFor(session, signal)
+        requireEngine(service, ctx)
+        return adapters.research || webResearch(searchContext(session, ctx, model))
       },
       initial: adapters.enableDaily === true,
       onReady: adapters.onIdea,
@@ -110,20 +162,14 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         return (engine === 'chatgpt' && active.find((s) => s.gpt)) || active[0]
       },
       async context(session, engine, signal) {
-        if (engine === 'codex') {
-          const model = await (adapters.codexModel ?? codexModel)(codex, signal)
-          return {
-            model,
-            generate: (system, info, images) =>
-              codexChat(codex, system, info, images, signal, adapters.execute, model),
-          }
-        }
-        const model = session.gpt?.models[0]?.id
-        if (!model) reject(400, '请先连接 ChatGPT。')
-        return {
-          model,
-          generate: (system, info, images) => gpt.chat(session, model, system, info, images, signal),
-        }
+        const ctx = settingsFor(session, signal)
+        const model =
+          engine === 'codex'
+            ? await (adapters.codexModel ?? codexModel)(codex, signal)
+            : { kimi: ctx.kimiModel, kimicode: 'CLI 默认模型', chatgpt: ctx.gptModel, deepseek: ctx.model }[
+                engine
+              ]
+        return { model, generate: generator(session, engine, ctx, model) }
       },
     })
   let uploading = false
@@ -210,7 +256,14 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
     const known = !fresh && access.remembered(sid)
     if (!create && !known) reject(401, '请登录个人笔记库。')
     const token = known ? sid : randomBytes(32).toString('hex')
-    const session = { token, model, key: '', expires: Date.now() + sessionLifetime }
+    const session = {
+      token,
+      model,
+      key: '',
+      kimiKey: '',
+      kimiModel: kimiModels.includes(env.KIMI_MODEL) ? env.KIMI_MODEL : kimiModels[0],
+      expires: Date.now() + sessionLifetime,
+    }
     sessions.set(token, session)
     if (!known) cookie(res, token, false)
     return session
@@ -314,6 +367,16 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         envKey: !!env.DEEPSEEK_API_KEY,
         local,
         codex: !!codex,
+        ...(local
+          ? {
+              kimiCode: !!kimiCode,
+              kimiModel: session.kimiModel,
+              kimiConfigured: !!(session.kimiKey || kimiVault.key() || env.MOONSHOT_API_KEY),
+              kimiSession: !!session.kimiKey,
+              kimiSaved: kimiVault.status().savedKey,
+              kimiCanSave: kimiVault.status().canSave,
+            }
+          : {}),
         daily: daily ? daily.status() : undefined,
         chatgpt: session.gpt?.models || [],
         chatgptError: session.gptError,
@@ -423,6 +486,20 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         res.setHeader('Set-Cookie', 'ideabook=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
         return send({ ok: true })
       }
+      if (local && post && path === '/api/kimi') {
+        if (!kimiModels.includes(body.model)) reject(400, '不支持这个 Kimi 模型。')
+        if (body.key !== undefined || body.persist === true) {
+          const key = field(body.key ?? session.kimiKey, 256, 'Kimi API Key', true)
+          if (key && !/^[!-~]{8,256}$/.test(key)) reject(400, '请检查 Kimi 密钥格式。')
+          if (body.persist === true) {
+            if (body.key === undefined && !key) reject(400, '请先填写 Kimi 密钥。')
+            await kimiVault.update(key)
+            session.kimiKey = ''
+          } else session.kimiKey = key
+        }
+        session.kimiModel = body.model
+        return send(status())
+      }
       if (path === '/api/settings') {
         if (!models.includes(body.model)) reject(400, '不支持这个模型。')
         if (body.persist === true && body.key === undefined) {
@@ -447,23 +524,27 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         res.once('close', () => controller.abort())
         try {
           const ctx = {
-            key: session.key || vault.key() || env.DEEPSEEK_API_KEY,
-            model: session.model,
+            ...settingsFor(session, controller.signal, body.gptModel),
             db,
-            signal: controller.signal,
-            request: provider,
+            engine: body.engine ?? 'deepseek',
           }
-          if (path === '/api/article') return send(await article(body.url, { ...ctx, wechat: adapters.wechat }))
+          if (path === '/api/article') {
+            if (!local && ctx.engine !== 'deepseek') reject(400, '此网页提取服务仅供本机使用。')
+            return send(await article(body.url, { ...ctx, wechat: adapters.wechat }))
+          }
           if (path === '/api/media') return send(await media(req, ctx, req.url.includes('?asr=1')))
-          if (body.engine === 'codex' && codex) {
-            ctx.generate = (system, info, images) =>
-              codexChat(codex, system, info, images, ctx.signal, adapters.execute)
-          } else if (body.engine === 'chatgpt' && local) {
-            ctx.generate = (system, info, images) =>
-              gpt.chat(session, body.gptModel, system, info, images, ctx.signal)
-          } else if (body.engine && body.engine !== 'deepseek')
-            reject(400, '此模型连接不可用，请在本机设置中检查。')
+          ctx.generate = generator(session, ctx.engine, ctx)
           if (path === '/api/answer') return send(await answer(body, ctx))
+          if (body.images?.length && body.vision === 'skip') body.images = []
+          if (body.images?.length && (body.vision || ctx.engine) === 'kimicode')
+            reject(400, 'Kimi Code 仅支持文字，请另选读图服务。')
+          if (body.images?.length && body.vision && body.vision !== ctx.engine)
+            ctx.vision = generator(session, body.vision, ctx)
+          if (body.mode === 'research') {
+            const service = body.searchEngine ?? ctx.engine
+            requireEngine(service, ctx)
+            ctx.search = (query) => searchWeb(searchContext(session, ctx), service, query)
+          }
           ctx.folders = body.includeLibrary === true ? db.snapshot().folders.map((f) => f.name) : []
           return send(await organize(body, ctx))
         } finally {

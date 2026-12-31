@@ -13,7 +13,7 @@ Write a few lines, paste screenshots or links, and drag in documents. You can le
 The interface is in Simplified Chinese.
 
 1. Open the **[latest Windows x64 release](https://github.com/LuckyByDefault/IdeaBook/releases/latest)**. Under **Assets**, download and run `IdeaBook-Setup-<version>-x64.exe`.
-2. For AI assistance, connect DeepSeek, ChatGPT or Codex in **设置 → 模型**.
+2. Connect ChatGPT, Codex, Kimi Code, Kimi or DeepSeek in **设置 → 模型**. Pick one service or choose **分步** to assign different services to individual steps.
 3. Add your thoughts and files. Choose **AI 整理** to organize them or **直接保存** to skip AI. Review the draft and select **确认保存**.
 
 Notes stay on your computer by default. When you use AI, the selected service receives the material for that task.

@@ -220,7 +220,7 @@ export function Ask({ db, open, close, settings }: Dialog & { settings: () => vo
     [sources, set] = useState<Note[]>([]),
     [waiting, busy] = useState(false)
   const notes = inLibrary(db)
-  const engine = useEngine(db.settings)
+  const engine = useEngine(db.settings, 'ask')
   const [ai, useAI] = useState(true)
   async function send() {
     if (!q.trim() || waiting) return
@@ -271,7 +271,7 @@ export function Ask({ db, open, close, settings }: Dialog & { settings: () => vo
                 {waiting ? '检索中…' : ai && engine.ready ? '提问' : '搜索'}
               </button>
             </div>
-            <Picker s={db.settings} />
+            <Picker s={db.settings} ask disabled={waiting} />
             {engine.ready ? (
               <label>
                 <input type="checkbox" checked={ai} onChange={(e) => useAI(e.target.checked)} />向{' '}

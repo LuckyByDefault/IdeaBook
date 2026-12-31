@@ -1,6 +1,6 @@
 {
   "name": "ideabook",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "main": "desktop/main.mjs",
   "private": true,
   "description": "IdeaBook 个人笔记工作台",

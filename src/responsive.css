@@ -277,6 +277,33 @@
     break-inside: avoid;
   }
 }
+.plan-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.plan-picker .plan-edit {
+  color: var(--accent);
+  padding: 6px 4px;
+  font-size: 13px;
+  gap: 4px;
+}
+.plan-edit svg {
+  width: 15px;
+  height: 15px;
+}
+.plan-form label,
+.plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.plan-form select,
+.plan-row select {
+  max-width: 58%;
+}
 .engine {
   font-size: 14px;
   padding: 6px 8px;
@@ -361,11 +388,21 @@
     grid-template-columns: auto 1fr auto auto;
     gap: 3px;
   }
-  .composer .engine,
-  .sheet-bottom .engine {
+  .composer .plan-picker,
+  .sheet-bottom .plan-picker {
     grid-column: 3/-1;
     justify-self: end;
-    max-width: 134px;
+    max-width: 148px;
+  }
+  .plan-picker .plan-edit svg {
+    display: none;
+  }
+  .plan-picker .plan-edit {
+    font-size: 12px;
+    padding: 5px 2px;
+  }
+  .plan-picker .engine {
+    min-width: 0;
   }
   .composer footer .grow,
   .sheet-bottom footer .grow {
