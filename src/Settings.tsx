@@ -394,6 +394,35 @@ export function Settings({
         )}
         {tab === 'backup' && (
           <>
+            {s.local && (
+              <>
+                <h3>联网控制</h3>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!s.offline}
+                    disabled={waiting}
+                    onChange={(e) => {
+                      const enabled = e.target.checked
+                      void run(async () => {
+                        load(await api<Library>('offline', { enabled }))
+                        toast(enabled ? '仅使用本机资料' : '已允许联网')
+                      })
+                    }}
+                  />
+                  仅使用本机资料（立即生效）
+                </label>
+                <small>
+                  暂停在线 AI、每日灵感、GitHub
+                  同步、网页提取、网盘备份和更新检查。仍可搜索笔记和仓库。已发出的请求无法撤回。重新允许联网后，已开启的定时任务会恢复。
+                </small>
+                <small>
+                  GitHub 本机副本 · {s.catalog?.count || 0} 个仓库，{s.catalog?.files || 0}{' '}
+                  份文件。与笔记分开保存，不随笔记备份。已加入笔记的内容会随笔记备份。
+                </small>
+                <hr />
+              </>
+            )}
             {window.ideaDesktop?.version && (
               <>
                 <div className="line flex-wrap">

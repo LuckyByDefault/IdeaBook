@@ -55,9 +55,10 @@ test('WeChat challenge, redirected, oversized and deleted pages are never import
   await assert.rejects(check(html('a'.repeat(5 * 1024 * 1024 + 1))), /过大/)
   await assert.rejects(check(html('<script>js_content</script>')), /未找到/)
 })
-test('GitHub lists only public owned repositories and limits authenticated commands to fixed GET endpoints', async () => {
+test('GitHub lists all owned repositories, separates other public projects and limits authenticated commands to fixed GET endpoints', async () => {
   const repo = { private: false, full_name: 'sample/notes', description: '公开说明' }
   const hidden = { ...repo, private: true, full_name: 'sample/hidden' }
+  const external = { ...repo, full_name: 'other/notes' }
   const calls = []
   const github = githubClient({
     proxy: async () => ({}),
@@ -68,14 +69,14 @@ test('GitHub lists only public owned repositories and limits authenticated comma
       calls.push(route)
       const file = {
         path: 'example.ts',
-        repository: repo,
-        html_url: 'https://github.com/sample/notes/blob/main/example.ts',
+        repository: external,
+        html_url: 'https://github.com/other/notes/blob/main/example.ts',
         text_matches: [{ fragment: 'const value = 1' }],
       }
       const value =
         route === 'user'
           ? { login: 'sample' }
-          : route.startsWith('users/')
+          : route.startsWith('user/repos?affiliation=owner&visibility=all')
             ? [repo, hidden, { ...repo, full_name: 'other/notes' }]
             : route === 'repos/sample/notes'
               ? repo
@@ -84,11 +85,16 @@ test('GitHub lists only public owned repositories and limits authenticated comma
                 : route === 'repos/sample/notes/readme'
                   ? { encoding: 'base64', content: Buffer.from('README text').toString('base64') }
                   : route.startsWith('search/repositories?')
-                    ? { items: [repo, hidden] }
+                    ? { items: [repo, hidden, external] }
                     : route.startsWith('search/code?')
                       ? {
                           items: [
                             file,
+                            {
+                              ...file,
+                              repository: repo,
+                              html_url: 'https://github.com/sample/notes/blob/main/example.ts',
+                            },
                             { ...file, repository: hidden },
                             { ...file, html_url: 'https://example.org/' },
                           ],
@@ -100,7 +106,7 @@ test('GitHub lists only public owned repositories and limits authenticated comma
   const list = await github.mine()
   assert.deepEqual(
     list.repos.map((x) => x.name),
-    ['sample/notes'],
+    ['sample/notes', 'sample/hidden'],
   )
   assert.equal((await github.read('sample/notes', undefined, true)).text, 'README text')
   await assert.rejects(github.read('sample/hidden'), /公开/)
@@ -108,7 +114,14 @@ test('GitHub lists only public owned repositories and limits authenticated comma
   await assert.rejects(github.read('sample/../user'))
   await assert.rejects(github.search('topic repo:sample/hidden'))
   const r = await github.search('spaced repetition')
-  assert.equal(r.repos.length, 1)
+  assert.deepEqual(
+    r.repos.map((r) => r.name),
+    ['other/notes'],
+  )
+  assert.deepEqual(
+    r.code.map((r) => r.name),
+    ['other/notes/example.ts'],
+  )
   assert.equal(r.code.length, 1)
   assert.ok(calls.filter((c) => c.startsWith('search/')).every((c) => c.includes('is%3Apublic')))
   assert.ok(!calls.includes('repos/sample/hidden/readme'))

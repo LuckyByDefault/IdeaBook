@@ -170,7 +170,11 @@ export async function organize(input, ctx, request) {
         links.push(link)
         return { ...link, 序号: links.length, 摘录: (r.content || r.summary || '').slice(0, 4500) }
       })
-    if (!links.length) reject(422, '没有找到可引用的资料，请调整检索词。')
+    if (!links.length)
+      throw Object.assign(Error('没有找到可核对的来源，请调整检索词或更换检索服务。'), {
+        status: 422,
+        stage: 'search',
+      })
   }
   const system = `你是个人知识库编辑。${guard}
 整理规范：
@@ -210,11 +214,19 @@ ${prefs.rules}
 }
 export async function answer(input, ctx) {
   const notes = context(input.ids, ctx.db)
-  if (!notes.length) reject(400, '没有选中可用笔记。')
+  if (
+    input.versions &&
+    (input.versions.length !== notes.length ||
+      notes.some((n, i) => ctx.db.find(n.id)?.version !== input.versions[i]))
+  )
+    reject(409, '已选笔记发生变化，请重新检索并核对摘录。')
+  const sources = [...notes, ...(ctx.repositories || [])]
+  if (sources.length > 6) reject(400, '每次最多选择 6 份资料。')
+  if (!sources.length) reject(400, '没有选中可用笔记或仓库。')
   const result = await chat(
     ctx,
     `${guard} 只依据资料陈述事实，每条结论使用 [1] 等序号标注来源。信息不足要说明。返回 JSON {"answer":"回答"}`,
-    { 问题: field(input.question, 2000, '问题'), 偏好: ctx.db.preferences().memory, 资料: notes },
+    { 问题: field(input.question, 2000, '问题'), 偏好: ctx.db.preferences().memory, 资料: sources },
   )
   return { answer: field(result?.answer, 24000, '回答'), ids: notes.map((n) => n.id) }
 }

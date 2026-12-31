@@ -5,6 +5,7 @@ import { chatgptConnection } from './chatgpt.mjs'
 import { codexChat, codexModel, findCodex } from './codex.mjs'
 import { dailyService } from './daily.mjs'
 import { githubClient } from './github.mjs'
+import { catalogFile, repositoryLibrary } from './catalog.mjs'
 import { webResearch, engines, searchWeb } from './research.mjs'
 import { findKimiCode, kimiCodeChat, kimiChat, kimiModels } from './kimi.mjs'
 import { createServer } from 'node:http'
@@ -70,6 +71,11 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
   }
   const access = createAccess({ db, password, remote, port, notify, mcp: adapters.mcp })
   const local = !remote && !dev
+  let offline = db.offline()
+  let network = new AbortController()
+  const requireNetwork = () => {
+    if (offline) reject(403, '已启用仅本机模式。需要联网时请在「设置 → 数据」中关闭。')
+  }
   const vault = await credentials(
     local && (adapters.vault ?? (process.platform === 'win32' && windowsVault(directory))),
   )
@@ -81,6 +87,7 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
   )
   const kimiCode = local && (adapters.kimiCode ?? findKimiCode(env.KIMI_CODE_BIN))
   const gpt = chatgptConnection({
+    requireNetwork,
     port,
     request: provider === fetch ? undefined : provider,
     notify,
@@ -102,6 +109,7 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
     }
   }
   function requireEngine(engine, ctx) {
+    requireNetwork()
     if (!engines.includes(engine) || (!local && engine !== 'deepseek'))
       reject(400, '此模型连接不可用，请在本机设置中检查。')
     if (engine === 'chatgpt' && !ctx.gptModel) reject(400, '请先连接 ChatGPT。')
@@ -141,6 +149,8 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
   }
   const canBackup = !!(env.NUTSTORE_EMAIL && env.NUTSTORE_PASSWORD)
   const github = local && (adapters.github ?? githubClient())
+  const catalog =
+    local && repositoryLibrary(catalogFile(adapters.profileDir || directory, workspaceId(directory)), github)
   const daily =
     local &&
     dailyService({
@@ -156,12 +166,14 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
       onReady: adapters.onIdea,
       clock: adapters.clock,
       sessionFor(engine) {
+        if (offline) return
         const active = [...streams.values()].filter(
           (s) => sessions.get(s.token) === s && s.expires > Date.now(),
         )
         return (engine === 'chatgpt' && active.find((s) => s.gpt)) || active[0]
       },
       async context(session, engine, signal) {
+        requireNetwork()
         const ctx = settingsFor(session, signal)
         const model =
           engine === 'codex'
@@ -180,17 +192,21 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
       return readFile(file)
     })
   async function upload() {
+    requireNetwork()
+    const guard = network.signal
     if (!canBackup || uploading) reject(409, '尚未配置坚果云，或已有备份任务。')
     uploading = true
     try {
       const token = Buffer.from(env.NUTSTORE_EMAIL + ':' + env.NUTSTORE_PASSWORD).toString('base64')
+      const body = await copy()
+      guard.throwIfAborted()
       const file = 'IdeaBook-' + new Date().getDay() + '.sqlite'
       const res = await provider('https://dav.jianguoyun.com/dav/' + file, {
         method: 'PUT',
         headers: { Authorization: 'Basic ' + token },
-        body: await copy(),
+        body,
         redirect: 'error',
-        signal: AbortSignal.timeout(180000),
+        signal: AbortSignal.any([guard, AbortSignal.timeout(180000)]),
       })
       if (!res.ok) reject(502, '网盘备份失败，请检查应用密码和剩余流量。')
       db.setBackupTime(Date.now())
@@ -209,6 +225,7 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
     }
     const p = db.preferences()
     if (
+      !offline &&
       p.backup &&
       canBackup &&
       !uploading &&
@@ -234,6 +251,8 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
   server.on('close', () => {
     clearInterval(ticker)
     if (daily) daily.close()
+    network.abort()
+    if (catalog) catalog.close()
     access.close()
     gpt.close()
     db.close()
@@ -300,6 +319,7 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
       if (path === '/auth/callback' && local && req.method === 'GET') {
         res.setHeader('Content-Type', 'text/plain; charset=utf-8')
         try {
+          requireNetwork()
           await gpt.callback(
             new URL(req.url, expected),
             (s) => sessions.get(s.token) === s && s.expires > Date.now(),
@@ -366,10 +386,12 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         ...vault.status(),
         envKey: !!env.DEEPSEEK_API_KEY,
         local,
+        offline,
         codex: !!codex,
         ...(local
           ? {
               kimiCode: !!kimiCode,
+              catalog: catalog.status(),
               kimiModel: session.kimiModel,
               kimiConfigured: !!(session.kimiKey || kimiVault.key() || env.MOONSHOT_API_KEY),
               kimiSession: !!session.kimiKey,
@@ -433,10 +455,39 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         return send(state())
       }
       if (path === '/api/login') return send(state())
+      if (local && post && path === '/api/offline') {
+        if (typeof body.enabled !== 'boolean') reject(400, '请选择联网方式。')
+        db.setOffline(body.enabled)
+        offline = body.enabled
+        if (offline) {
+          network.abort()
+          network = new AbortController()
+          daily.cancel()
+        }
+        notify()
+        return send(state())
+      }
       if (local && post && path === '/api/github') {
+        if (body.action === 'local') return send(catalog.listing())
+        if (body.action === 'preview') return send(catalog.preview(body.name))
+        if (body.action === 'lookup') return send(catalog.lookup(session, body.query, body.scope))
+        if (body.action === 'forget') {
+          delete session.review
+          return send({ ok: true })
+        }
+        if (body.action === 'clear') {
+          if (body.confirm !== true) reject(400, '请确认清除本机仓库副本。')
+          const result = catalog.clear()
+          for (const s of sessions.values()) delete s.review
+          notify()
+          return send(result)
+        }
+        requireNetwork()
         const controller = new AbortController()
         res.once('close', () => controller.abort())
-        const data = await github.request(body, controller.signal)
+        const signal = AbortSignal.any([controller.signal, network.signal])
+        const data = body.action === 'sync' ? await catalog.sync(signal) : await github.request(body, signal)
+        if (body.action === 'sync') notify()
         if (!active()) reject(401, '请重新登录。')
         return send(data)
       }
@@ -445,6 +496,7 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
           daily.configure(body)
           void daily.check()
         } else if (body.action === 'generate') {
+          requireNetwork()
           await daily.run(session)
         } else if (body.action === 'read') {
           db.daily.read(field(body.day, 10, '日期'))
@@ -453,9 +505,11 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         if (!active()) reject(401, '请重新登录。')
         return send(state())
       }
+      if (path === '/api/chatgpt/start' || path === '/api/chatgpt/check') requireNetwork()
       if (local && post && path === '/api/chatgpt/start') return send(await gpt.start(session))
       if (local && post && path === '/api/chatgpt/check') return send(await gpt.check())
-      if (local && post && path === '/api/chatgpt/disconnect') return send(await gpt.disconnect(session))
+      if (local && post && path === '/api/chatgpt/disconnect')
+        return send(await gpt.disconnect(session, offline))
       if (path === '/api/access' && post) {
         if (!local) reject(403, '仅本机正式版提供智能体接口。')
         await access.configure(body)
@@ -482,7 +536,7 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         if (access.remembered(session.token)) access.remember(null)
         access.close()
         sessions.delete(session.token)
-        if (session.gpt) await gpt.disconnect(session)
+        if (session.gpt) await gpt.disconnect(session, offline)
         res.setHeader('Set-Cookie', 'ideabook=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
         return send({ ok: true })
       }
@@ -518,13 +572,14 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
         return send(status())
       }
       if (['/api/organize', '/api/answer', '/api/article', '/api/media'].includes(path)) {
+        if (path !== '/api/media' || req.url.includes('?asr=1')) requireNetwork()
         if (session.pending) reject(429, '已有整理任务，请稍后重试。')
         session.pending = true
         const controller = new AbortController()
         res.once('close', () => controller.abort())
         try {
           const ctx = {
-            ...settingsFor(session, controller.signal, body.gptModel),
+            ...settingsFor(session, AbortSignal.any([controller.signal, network.signal]), body.gptModel),
             db,
             engine: body.engine ?? 'deepseek',
           }
@@ -534,7 +589,14 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
           }
           if (path === '/api/media') return send(await media(req, ctx, req.url.includes('?asr=1')))
           ctx.generate = generator(session, ctx.engine, ctx)
-          if (path === '/api/answer') return send(await answer(body, ctx))
+          if (path === '/api/answer') {
+            if (body.repositories !== undefined) {
+              if (!local) reject(403, '仓库问答仅供本机使用。')
+              ctx.repositories = catalog.approved(session, body)
+              if (!active()) reject(401, '请重新登录。')
+            }
+            return send(await answer(body, ctx))
+          }
           if (body.images?.length && body.vision === 'skip') body.images = []
           if (body.images?.length && (body.vision || ctx.engine) === 'kimicode')
             reject(400, 'Kimi Code 仅支持文字，请另选读图服务。')
@@ -542,8 +604,23 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
             ctx.vision = generator(session, body.vision, ctx)
           if (body.mode === 'research') {
             const service = body.searchEngine ?? ctx.engine
-            requireEngine(service, ctx)
-            ctx.search = (query) => searchWeb(searchContext(session, ctx), service, query)
+            ctx.search = async (query) => {
+              try {
+                if (service === 'github' && local) {
+                  const matches = await github.search(query, ctx.signal)
+                  return [...matches.code, ...matches.repos].map((ref) => ({
+                    title: ref.name,
+                    url: ref.url,
+                    summary: ref.summary,
+                  }))
+                }
+                requireEngine(service, ctx)
+                return await searchWeb(searchContext(session, ctx), service, query)
+              } catch (e) {
+                if (e.status) e.stage = 'search'
+                throw e
+              }
+            }
           }
           ctx.folders = body.includeLibrary === true ? db.snapshot().folders.map((f) => f.name) : []
           return send(await organize(body, ctx))
@@ -560,10 +637,16 @@ export async function createNotebookServer(env, dev = false, provider = fetch, a
     } catch (error) {
       if (!error.status) console.error('请求失败', error.code ?? error.name)
       if (!res.headersSent && !res.destroyed)
-        send({ error: error.status ? error.message : '服务暂时不可用，请稍后重试。' }, error.status ?? 500)
+        send(
+          {
+            error: error.status ? error.message : '服务暂时不可用，请稍后重试。',
+            stage: error.stage === 'search' ? 'search' : undefined,
+          },
+          error.status ?? 500,
+        )
     }
   }
-  return { server, host, port, checkDaily: () => daily && daily.check() }
+  return { server, host, port, online: () => !offline, checkDaily: () => daily && daily.check() }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

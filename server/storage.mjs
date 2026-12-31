@@ -275,6 +275,8 @@ export function openNotebook(path) {
   }
 
   return {
+    offline: () => db.prepare('SELECT value FROM config WHERE id=4').get()?.value === '1',
+    setOffline: (value) => db.prepare('INSERT OR REPLACE INTO config VALUES(4,?)').run(value ? '1' : '0'),
     daily: {
       settings: () => JSON.parse(db.prepare('SELECT value FROM config WHERE id=3').get()?.value ?? 'null'),
       configure: (value) => db.prepare('INSERT OR REPLACE INTO config VALUES(3,?)').run(JSON.stringify(value)),

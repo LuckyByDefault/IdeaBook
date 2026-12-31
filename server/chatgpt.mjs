@@ -27,6 +27,10 @@ function recovery(status, data) {
 async function streamText(response, web) {
   let text = '',
     buffer = ''
+  // Some streamed responses omit previously emitted items in the final snapshot.
+  const items = [],
+    citations = [],
+    completed = new Set()
   const reader = response.body.pipeThrough(new TextDecoderStream())
   for await (const chunk of reader) {
     buffer += chunk
@@ -38,8 +42,36 @@ async function streamText(response, web) {
       if (!data || data === '[DONE]') continue
       const e = JSON.parse(data)
       if (e.type === 'response.output_text.delta') text += e.delta
+      if (web) {
+        if (e.type === 'response.output_item.done' && e.item) items.push(e.item)
+        if (e.type === 'response.web_search_call.completed' && e.item_id) completed.add(e.item_id)
+        if (e.type === 'response.output_text.annotation.added' && e.annotation) citations.push(e.annotation)
+        if (e.type === 'response.output_text.done' && !text) text = e.text || ''
+      }
       if (e.type === 'response.completed' && (!e.response?.status || e.response.status === 'completed')) {
-        if (web) return searchResults(e.response.output)
+        if (web) {
+          const output = e.response.output || []
+          const events = [...items, ...output]
+          const calls = events.filter((x) => x.type === 'web_search_call')
+          const failed = new Set(
+            calls.filter((x) => ['failed', 'incomplete'].includes(x.status)).map((x) => x.id),
+          )
+          const searches = calls.filter(
+            (x) => !failed.has(x.id) && (x.status === 'completed' || completed.has(x.id)),
+          )
+          const parts = (list) => list.flatMap((x) => x.content || []).filter((x) => x.type === 'output_text')
+          const body = (list) =>
+            parts(list)
+              .map((x) => x.text)
+              .join('')
+          const answer = body(output) || body(items) || text
+          const annotations = [...citations, ...parts(events).flatMap((x) => x.annotations || [])]
+          for (const id of completed) if (!failed.has(id)) searches.push({ type: 'web_search_call', id })
+          return searchResults([
+            ...searches.map((item) => ({ ...item, status: 'completed' })),
+            { type: 'message', content: [{ type: 'output_text', text: answer, annotations }] },
+          ])
+        }
         return (
           e.response?.output
             ?.flatMap((x) => x.content || [])
@@ -58,7 +90,7 @@ async function streamText(response, web) {
 // Treat only sources from an actual search and API-supplied citations as evidence.
 export function searchResults(output = []) {
   const calls = output.filter((x) => x.type === 'web_search_call' && x.status === 'completed')
-  if (!calls.length) reject(422, 'ChatGPT 没有执行联网搜索，请检查模型权限或在分步设置中更换检索服务。')
+  if (!calls.length) reject(422, '未收到 ChatGPT 完成联网检索的记录。请更换检索服务，或仅整理已有材料。')
   const links = new Map()
   const parts = output.flatMap((x) => x.content || []).filter((x) => x.type === 'output_text')
   for (const c of calls)
@@ -75,7 +107,10 @@ export function searchResults(output = []) {
         .replace(/\s*```$/, ''),
     ).results
   } catch {}
-  if (Array.isArray(results)) return results.filter((x) => links.has(x?.url))
+  if (Array.isArray(results)) {
+    const verified = results.filter((x) => links.has(x?.url))
+    if (verified.length) return verified
+  }
   return [...links]
     .filter(([, a]) => Number.isInteger(a.start_index))
     .map(([url, a]) => ({
@@ -89,6 +124,7 @@ export function searchResults(output = []) {
 // the initiating IdeaBook session, never in the notebook, browser, or backups.
 export function chatgptConnection({
   port,
+  requireNetwork = () => {},
   request = chatgptTransport(),
   notify,
   profileDir = join(process.env.LOCALAPPDATA || homedir(), 'IdeaBook'),
@@ -103,6 +139,7 @@ export function chatgptConnection({
     await rename(temp, profileFile)
   }
   async function json(stage, url, options = {}, probe = false) {
+    requireNetwork()
     let r
     try {
       r = await request(url, { redirect: 'error', signal: AbortSignal.timeout(30000), ...options })
@@ -251,15 +288,17 @@ export function chatgptConnection({
     session.gpt = { client, grant, models, expires: Date.now() + 1000 * (grant.expires_in || 3600) }
     notify()
   }
-  async function disconnect(session) {
+  async function disconnect(session, offline = false) {
     if (pending?.session === session) pending = undefined
     const connection = session.gpt
     delete session.gpt
     delete session.gptError
     notify()
     if (!connection?.grant.refresh_token) return { revoked: true }
+    if (offline) return { revoked: false }
     try {
       const endpoint = (await discovery()).revocation_endpoint
+      requireNetwork()
       if (!endpoint || new URL(endpoint).origin !== issuer) return { revoked: false }
       const result = await request(endpoint, {
         method: 'POST',
@@ -299,6 +338,7 @@ export function chatgptConnection({
           { type: 'input_image', image_url: img.data },
         )
       if (session.gpt !== c) reject(403, '已断开 ChatGPT。')
+      requireNetwork()
       const r = await request(resource + '/responses', {
         method: 'POST',
         redirect: 'error',

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useRef } from 'react'
 import {
   Clock3,
   FileText,
@@ -214,6 +214,8 @@ export function Review({
     </Modal>
   )
 }
+type RepoMatch = { name: string; private: boolean; url: string; excerpt: string }
+type Matches = { login: string; count: number; matched: number; ticket: string; results: RepoMatch[] }
 export function Ask({ db, open, close, settings }: Dialog & { settings: () => void }) {
   const [q, query] = useState(''),
     [answer, result] = useState(''),
@@ -222,11 +224,86 @@ export function Ask({ db, open, close, settings }: Dialog & { settings: () => vo
   const notes = inLibrary(db)
   const engine = useEngine(db.settings, 'ask')
   const [ai, useAI] = useState(true)
+  const [includeGit, include] = useState(
+    () =>
+      db.settings.local &&
+      !!db.settings.catalog?.count &&
+      localStorage.getItem('ideabook-repo-search') !== 'no',
+  )
+  const [matches, list] = useState<Matches>()
+  const [chosen, choose] = useState<string[]>([])
+  const [references, cite] = useState<RepoMatch[]>([])
+  const controller = useRef<AbortController>(undefined)
+  useEffect(() => () => controller.current?.abort(), [])
+  function clear() {
+    set([])
+    choose([])
+    list(undefined)
+    cite([])
+    result('')
+  }
+  function toggle(id: string) {
+    choose(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id])
+  }
+  function check(id: string) {
+    return (
+      <input
+        type="checkbox"
+        disabled={waiting || (!chosen.includes(id) && chosen.length >= 6)}
+        checked={chosen.includes(id)}
+        onChange={() => toggle(id)}
+      />
+    )
+  }
+  async function askSelected() {
+    if (!matches || waiting || !chosen.length) return
+    const selected = sources.filter((n) => chosen.includes(n.id))
+    const indices = matches.results.flatMap((_, i) => (chosen.includes('repo-' + i) ? [i] : []))
+    busy(true)
+    controller.current = new AbortController()
+    try {
+      const data = await api<{ answer: string }>(
+        'answer',
+        {
+          ...engine.params,
+          question: q,
+          ids: selected.map((x) => x.id),
+          versions: selected.map((x) => x.version),
+          ...(indices.length ? { repositories: indices, ticket: matches.ticket } : {}),
+        },
+        controller.current.signal,
+      )
+      set(selected)
+      cite(indices.map((i) => matches.results[i]))
+      result(data.answer)
+    } catch (e) {
+      result(message(e))
+      set([])
+    } finally {
+      choose([])
+      list(undefined)
+      busy(false)
+    }
+  }
   async function send() {
     if (!q.trim() || waiting) return
     const hits = rank(q, notes)
       .slice(0, 6)
       .map((x) => x.note)
+    clear()
+    if (includeGit) {
+      set(hits)
+      busy(true)
+      controller.current = new AbortController()
+      try {
+        list(await api<Matches>('github', { action: 'lookup', query: q }, controller.current.signal))
+      } catch (e) {
+        result(message(e))
+      } finally {
+        busy(false)
+      }
+      return
+    }
     const selected = hits.length ? hits : notes.slice(0, 6)
     set(selected)
     result('')
@@ -247,37 +324,68 @@ export function Ask({ db, open, close, settings }: Dialog & { settings: () => vo
     }
   }
   return (
-    <Modal label="知识库问答" close={close} size="wide">
+    <Modal label="知识库问答" close={close} size="wide repo-ask">
       <ModalHeader close={close}>
         <LibraryBig />
         知识库问答
       </ModalHeader>
       <div className="body stack">
-        {notes.length ? (
+        {notes.length || db.settings.local ? (
           <>
             <div className="line">
               <input
                 data-focus
-                placeholder="想从笔记中了解什么？"
+                disabled={waiting}
+                placeholder={includeGit ? '搜索笔记、项目和 README' : '想从笔记中了解什么？'}
                 value={q}
                 maxLength={2000}
-                onChange={(e) => query(e.target.value)}
+                onChange={(e) => {
+                  clear()
+                  query(e.target.value)
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send()
                 }}
               />
               <button className="primary" disabled={!q.trim() || waiting} onClick={send}>
                 <Search />
-                {waiting ? '检索中…' : ai && engine.ready ? '提问' : '搜索'}
+                {waiting ? '处理中…' : includeGit ? '查找资料' : ai && engine.ready ? '提问' : '搜索'}
               </button>
             </div>
             <Picker s={db.settings} ask disabled={waiting} />
-            {engine.ready ? (
+            {db.settings.local && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={includeGit}
+                  disabled={waiting}
+                  onChange={(e) => {
+                    const enabled = e.target.checked
+                    include(enabled)
+                    clear()
+                    localStorage.setItem('ideabook-repo-search', enabled ? 'yes' : 'no')
+                    if (!enabled) void api('github', { action: 'forget' }).catch((e) => result(message(e)))
+                  }}
+                />
+                包含我的全部 GitHub 仓库（含私有）
+              </label>
+            )}
+            {includeGit && (
+              <small>仅检索本机笔记、源码和文档。更新资料请在输入框下方点「GitHub → 同步到本机」。</small>
+            )}
+            {includeGit && engine.ready ? (
+              <small>
+                勾选材料后才能发送给 {engine.label}。每次最多 6 份，另含问题和个人偏好。
+                {engine.engine === 'kimicode' && 'Kimi Code 会保留会话。'}
+              </small>
+            ) : engine.ready ? (
               <label>
                 <input type="checkbox" checked={ai} onChange={(e) => useAI(e.target.checked)} />向{' '}
                 {engine.label}
                 发送问题、个人偏好和最多 6 篇笔记的摘录
               </label>
+            ) : db.settings.offline ? (
+              <small>仅本机模式下，可直接阅读检索结果，不调用模型。</small>
             ) : (
               <p>
                 当前使用本地检索。
@@ -288,19 +396,71 @@ export function Ask({ db, open, close, settings }: Dialog & { settings: () => vo
               </p>
             )}
             {answer && <RenderNote content={answer} />}
-            {sources.map((n, i) => (
-              <button className="result" key={n.id} onClick={() => open(n)}>
-                <span>
-                  [{i + 1}] {n.title}
-                  <small>{n.content.slice(0, 145)}</small>
-                </span>
-              </button>
+            {matches && (
+              <>
+                <strong>
+                  {matches.login} · 已检索 {matches.count} 个仓库，找到 {matches.results.length} 份相关资料
+                </strong>
+                {matches.matched > matches.results.length && (
+                  <small>展示相关性最高的 {matches.results.length} 份资料。</small>
+                )}
+                {!matches.results.length && !sources.length && (
+                  <small>未找到相关资料。试试项目名、技术名或其他关键词。</small>
+                )}
+                {sources.map((n) => (
+                  <div key={n.id} className="repo-source">
+                    <label>
+                      {engine.ready && check(n.id)}
+                      <span>{n.title}</span>
+                    </label>
+                    <details>
+                      <summary>{engine.ready ? '查看将要发送的摘录' : '查看本机摘录'}</summary>
+                      <pre>{n.content.slice(0, 5500)}</pre>
+                    </details>
+                  </div>
+                ))}
+                {matches.results.map((r, i) => (
+                  <div key={r.url} className="repo-source">
+                    <label>
+                      {engine.ready && check('repo-' + i)}
+                      <span>
+                        {r.name} · {r.private ? '私有' : '公开'}
+                      </span>
+                    </label>
+                    <details>
+                      <summary>{engine.ready ? '查看将要发送的摘录' : '查看本机摘录'}</summary>
+                      <pre>{r.excerpt}</pre>
+                    </details>
+                  </div>
+                ))}
+              </>
+            )}
+            {!matches &&
+              sources.map((n, i) => (
+                <button className="result" key={n.id} onClick={() => open(n)}>
+                  <span>
+                    [{i + 1}] {n.title}
+                    <small>{n.content.slice(0, 145)}</small>
+                  </span>
+                </button>
+              ))}
+            {references.map((r, i) => (
+              <a key={r.url} href={r.url} target="_blank" rel="noreferrer">
+                [{sources.length + i + 1}] {r.name} · {r.private ? '私有' : '公开'}
+              </a>
             ))}
           </>
         ) : (
           <p className="hint">还没有可以引用的资料，保存第一篇笔记后就能在这里提问。</p>
         )}
       </div>
+      {matches && engine.ready && (
+        <footer>
+          <button className="primary" disabled={!chosen.length || waiting} onClick={askSelected}>
+            {waiting ? '正在回答…' : '确认发送 ' + chosen.length + ' 份给 ' + engine.label}
+          </button>
+        </footer>
+      )}
     </Modal>
   )
 }

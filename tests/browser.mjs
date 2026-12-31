@@ -35,6 +35,16 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await field('笔记正文').waitFor()
   await snap('home')
+  await click('设置')
+  await click('数据')
+  await page.getByText('仅使用本机资料（立即生效）').click()
+  await page.locator('button.status').filter({ hasText: '仅本机' }).waitFor()
+  await click('关闭')
+  await page.reload()
+  await page.locator('button.status').filter({ hasText: '仅本机' }).click()
+  await page.getByText('仅使用本机资料（立即生效）').click()
+  await page.locator('button.status').filter({ hasText: '本地存储' }).waitFor()
+  await click('关闭')
   assert.equal((await state()).notes.length, 0)
   assert.deepEqual(await field('整理引擎').locator('option').allTextContents(), [
     'DeepSeek',
@@ -85,37 +95,60 @@ try {
     const { action } = route.request().postDataJSON()
     return route.fulfill({
       json:
-        action === 'mine'
-          ? { login: 'sample', repos: [repo] }
-          : action === 'read'
-            ? { ...repo, text: '每次复习一组单词。' }
-            : {
-                repos: [repo],
-                code: [
-                  {
-                    name: 'sample/reading/cards.ts',
-                    url: repo.url + '/blob/main/cards.ts',
-                    summary: 'const cards = []',
-                  },
-                ],
-              },
+        action === 'local'
+          ? { login: 'sample', repos: [{ ...repo, private: true }], files: 1, updated: Date.now() }
+          : action === 'preview'
+            ? { ...repo, private: true, text: '每次复习一组单词。' }
+            : action === 'lookup'
+              ? {
+                  login: 'sample',
+                  count: 1,
+                  matched: 1,
+                  ticket: 'sample',
+                  results: [{ ...repo, private: true, excerpt: '本地阅读资料' }],
+                }
+              : {
+                  repos: [repo],
+                  code: [
+                    {
+                      name: 'sample/reading/cards.ts',
+                      url: repo.url + '/blob/main/cards.ts',
+                      summary: 'const cards = []',
+                    },
+                  ],
+                },
     })
   })
   await click('GitHub')
-  await click('我的公开仓库')
+  await click('我的全部仓库')
   const card = page.locator('.github-view .result').first()
   await card.click()
   await page.getByText('每次复习一组单词。').waitFor()
   await click('返回')
+  await click('他人的公开代码')
   await field('公开项目检索词').fill('flashcard study')
   await click('搜索公开项目和代码')
   await page.locator('.github-view .result').filter({ hasText: 'cards.ts' }).click()
   await page.getByText(/const cards =/).waitFor()
   await page.keyboard.press('Escape')
   assert.equal(await field('笔记正文').inputValue(), '')
+  await click('知识库问答')
+  await field('问答模型').selectOption('kimi')
+  await page.getByText('包含我的全部 GitHub 仓库（含私有）').click()
+  await page.getByPlaceholder('搜索笔记、项目和 README').fill('阅读')
+  await click('查找资料')
+  await btn('确认发送 0 份给 Kimi').waitFor()
+  assert.ok(await btn('确认发送 0 份给 Kimi').isDisabled())
+  await page.getByText('sample/reading · 私有').click()
+  await page.getByText('查看将要发送的摘录').click()
+  await btn('确认发送 1 份给 Kimi').waitFor()
+  await snap('local-catalog')
+  await page.getByText('包含我的全部 GitHub 仓库（含私有）').click()
+  await field('问答模型').selectOption('deepseek')
+  await click('关闭')
   await page.setViewportSize({ width: 390, height: 800 })
   await click('GitHub')
-  await click('我的公开仓库')
+  await click('我的全部仓库')
   await card.waitFor()
   await fits()
   await snap('github-mobile')
@@ -297,6 +330,16 @@ try {
   await field('本次读图').selectOption('skip')
   await field('本次联网检索').selectOption('kimi')
   await snap('step-confirm')
+  await page.route(
+    '**/api/organize',
+    (route) => route.fulfill({ status: 422, json: { stage: 'search', error: '未收到联网检索完成记录' } }),
+    { times: 1 },
+  )
+  await click('开始整理')
+  await btn('只整理已有材料').waitFor()
+  await click('更换检索服务')
+  assert.equal(await field('本次读图').inputValue(), 'skip')
+  assert.equal(await field('本次联网检索').inputValue(), 'kimi')
   const researchRequest = page.waitForRequest((r) => r.url().endsWith('/api/organize'))
   await click('开始整理')
   const requestData = (await researchRequest).postDataJSON()

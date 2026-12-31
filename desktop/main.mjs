@@ -173,6 +173,7 @@ async function start() {
     present,
     () => !!service && !unsaved,
     cfg.autoCheck !== false,
+    () => service?.online() === true,
   )
   ipcMain.on('draft-state', (event, dirty) => {
     if (trusted(event) && typeof dirty === 'boolean') unsaved = dirty
@@ -192,6 +193,7 @@ async function start() {
     if (URL.canParse(url)) {
       const dest = new URL(url)
       if (['http:', 'https:'].includes(dest.protocol) && !dest.username && !dest.password) {
+        if (service && !service.online()) return { action: 'deny' }
         void dialog
           .showMessageBox(win, {
             type: 'question',
@@ -213,6 +215,7 @@ async function start() {
     if (event.senderFrame !== wc.mainFrame || wc.getURL() !== origin + '/' || typeof url !== 'string')
       return false
     const target = new URL(url)
+    if (service && !service.online()) return false
     if (
       target.origin !== 'https://auth.openai.com' ||
       target.pathname !== '/api/accounts/authorize' ||

@@ -53,6 +53,8 @@ export type Settings = {
     waiting: boolean
   }
   local: boolean
+  offline?: boolean
+  catalog?: { count: number; files: number; updated?: number }
   agentEnabled?: boolean
   mcp?: { command: string; args: string[]; env?: { ELECTRON_RUN_AS_NODE: string } }
   requests?: AgentRequest[]
@@ -233,9 +235,11 @@ export const message = (e: unknown) => (e instanceof Error ? e.message : '操作
 export const dayOptions = [0, 7, 14, 30, 90, 180, 365]
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  stage?: string
+  constructor(message: string, status: number, stage?: string) {
     super(message)
     this.status = status
+    this.stage = stage
   }
 }
 
@@ -252,7 +256,7 @@ export async function api<T>(path: string, body?: object, signal?: AbortSignal, 
     throw new ApiError('暂时连不上笔记服务，请检查网络后重试。', 0)
   }
   const result = await response.json()
-  if (!response.ok) throw new ApiError(result.error, response.status)
+  if (!response.ok) throw new ApiError(result.error, response.status, result.stage)
   return result
 }
 

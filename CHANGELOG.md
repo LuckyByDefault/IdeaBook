@@ -1,5 +1,13 @@
 # IdeaBook 更新记录
 
+## 1.5.0
+
+- 我的 GitHub 仓库支持同步个人账号下的公开和私有项目，离线搜索文档与代码，勾选摘录后再交给 AI。公开检索只展示他人的公开项目和代码。
+- 「设置 → 数据」增加仅本机模式。GitHub 本机副本独立保存，排除在笔记备份和智能体接口之外。
+- 研究助手识别 ChatGPT 分段返回的联网结果。未获得可核对的来源时，可更换检索服务或只整理已有材料，不用重新导入 PDF。
+
+Sync owned GitHub projects to a local library, choose excerpts for AI, and search other people's public code separately. Local-only mode pauses online features. Research can recover from missing search results without reimporting attachments.
+
 ## 1.4.0
 
 - 可统一选择 ChatGPT、Codex、Kimi Code、Kimi 或 DeepSeek，也能分别选择读图、联网检索、整理合并、修订、知识库问答和普通网页提取服务。
