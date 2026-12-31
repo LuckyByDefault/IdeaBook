@@ -163,5 +163,5 @@ test('manual request uses account catalog model and never sends to a fallback pr
   assert.equal(r.value.ideas[0].model, 'gpt-visible')
   assert.equal(r.value.notes.length, 1)
   assert.equal((await app.call('daily', { action: 'configure', ...config, time: '24:00' })).status, 400)
-  assert.equal((await app.call('daily', { action: 'configure', ...config, engine: 'deepseek' })).status, 400)
+  assert.equal((await app.call('daily', { action: 'configure', ...config, engine: 'unknown' })).status, 400)
 })

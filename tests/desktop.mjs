@@ -16,6 +16,8 @@ const env = { ...process.env, IDEABOOK_DESKTOP_HOME: root }
 for (const k of [
   'APP_PASSWORD',
   'DEEPSEEK_API_KEY',
+  'MOONSHOT_API_KEY',
+  'KIMI_CODE_BIN',
   'NUTSTORE_PASSWORD',
   'NUTSTORE_EMAIL',
   'ELECTRON_RUN_AS_NODE',

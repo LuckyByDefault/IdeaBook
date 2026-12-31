@@ -12,6 +12,10 @@ export const proposal = {
 }
 
 export async function mockProvider(url, options) {
+  if (url === 'https://api.moonshot.cn/v1/tools/search')
+    return Response.json({
+      search_results: [{ title: '图书馆', url: 'https://example.org/', snippet: '周五开放' }],
+    })
   if (url.endsWith('/asr')) return Response.json({ text: '音频转写内容' })
   if (url.endsWith('/fetch')) return Response.json({ title: '读书会动态', content: '这次活动地点在图书馆。' })
   if (url.endsWith('/search'))
@@ -32,7 +36,7 @@ export async function serve(port, options = {}, provider = mockProvider, adapter
     { PORT: port, DATA_DIR: data, ...options },
     false,
     provider,
-    { vault: false, codex: false, profileDir: data, ...adapters },
+    { vault: false, codex: false, kimiCode: false, profileDir: data, ...adapters },
   )
   server.listen(port, host)
   await once(server, 'listening')

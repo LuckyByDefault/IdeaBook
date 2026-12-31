@@ -10,8 +10,11 @@ import {
 } from 'lucide-react'
 import { Modal, ModalHeader } from './Controls'
 import { ProjectPicker } from './GitHub'
+import { EngineOptions, ready } from './Models'
 import {
   api,
+  labels,
+  type Engine,
   fresh,
   message,
   type DailyConfig,
@@ -75,8 +78,12 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
   const past = db.ideas?.filter((x) => x.day !== config.today) || []
   const isToday = day === config.today
   const selected = editing ? opts : config
-  const engine = selected.engine === 'codex' ? 'Codex' : 'ChatGPT'
-  const available = selected.engine === 'codex' ? db.settings.codex : db.settings.chatgpt.length > 0
+  const engine = labels[selected.engine]
+  const judge = selected.judge || selected.engine
+  const missing = [selected.engine, ...(selected.web ? [selected.web, judge] : [])].find(
+    (id) => !ready(db.settings, id),
+  )
+  const available = !missing
   const folder = db.folders.find((x) => x.id === selected.folder)?.name
   const hasNotes =
     !!selected.project ||
@@ -103,6 +110,7 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                 engine: opts.engine,
                 folder: opts.folder,
                 web: opts.web,
+                judge: opts.judge,
                 learn: opts.learn,
                 project: opts.project,
               }
@@ -149,17 +157,22 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
               />
             </label>
             <label>
-              生成方式
+              灵感构思
               <span className="grow" />
               <select
                 aria-label="灵感模型"
                 value={opts.engine}
-                onChange={(e) => set({ ...opts, engine: e.target.value as DailyConfig['engine'] })}
+                onChange={(e) => set({ ...opts, engine: e.target.value as Engine })}
               >
-                <option value="codex">Codex · 自动选模型</option>
-                <option value="chatgpt">ChatGPT · 自动选模型</option>
+                <EngineOptions s={db.settings} />
               </select>
             </label>
+            <button
+              className="link"
+              onClick={() => set({ ...opts, web: opts.web ? opts.engine : '', judge: '' })}
+            >
+              已开启的灵感步骤全部使用 {engine}
+            </button>
             <label>
               取材范围
               <span className="grow" />
@@ -193,16 +206,23 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                 onChange={(e) => set({ ...opts, web: e.target.value as DailyConfig['web'] })}
               >
                 <option value="">关闭，仅在本地去重</option>
-                <option value="codex" disabled={!db.settings.codex}>
-                  Codex 实时搜索
-                </option>
-                <option value="deepseek" disabled={!db.settings.configured}>
-                  DeepSeek 搜索
-                </option>
+                <EngineOptions s={db.settings} />
               </select>
             </label>
             {opts.web && (
               <>
+                <label>
+                  新意对比与评估
+                  <span className="grow" />
+                  <select
+                    aria-label="新意对比与评估"
+                    value={opts.judge || ''}
+                    onChange={(e) => set({ ...opts, judge: e.target.value as Engine | '' })}
+                  >
+                    <option value="">跟随 {engine}</option>
+                    <EngineOptions s={db.settings} />
+                  </select>
+                </label>
                 <label>
                   <input
                     type="checkbox"
@@ -212,8 +232,8 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                   同时检索 GitHub 公开项目和代码
                 </label>
                 <small>
-                  模型提炼的主题词会发给搜索服务{opts.learn ? '和 GitHub' : ''}，可能透露个人兴趣。{engine}{' '}
-                  会对比公开资料和所选范围内最近 8 条灵感的摘录。
+                  模型提炼的主题词会发给搜索服务{opts.learn ? '和 GitHub' : ''}，可能透露个人兴趣。
+                  {labels[judge]} 会收到候选方案、公开资料和所选范围内最近 8 条灵感的摘录。
                 </small>
                 <small>
                   最多构思 3
@@ -227,10 +247,8 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
               字），消耗相应额度。附件、原始记录和回收站不参与。
             </p>
             <small>
-              {selected.engine === 'codex'
-                ? '每次查询本机 Codex，选用目录中推荐顺序最靠前的可见 GPT 模型。'
-                : '使用本次 ChatGPT 授权返回的第一个可用模型。重启后需要重新连接。'}
-              不会自动切换到其他服务。
+              ChatGPT 使用本次授权的第一个可用模型，重启需重连。Codex 自动选模型。Kimi Code 使用 CLI
+              默认模型并可能保留会话。不会自动切换服务。
             </small>
           </>
         ) : (
@@ -255,7 +273,7 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                 <section className="idea-lead">
                   <div>
                     <Sparkles />
-                    {item.engine === 'codex' ? 'Codex' : 'ChatGPT'} · {item.model}
+                    {labels[item.engine]} · {item.model}
                   </div>
                   <h2>{item.title}</h2>
                   <p>{item.idea}</p>
@@ -297,8 +315,8 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                       </div>
                     ))}
                     <small>
-                      {item.day} · {item.review.service === 'codex' ? 'Codex' : 'DeepSeek'} 搜索「
-                      {item.review.query}」
+                      {item.day} · {labels[item.review.service]} 搜索「
+                      {item.review.query}」{item.review.judge && ' · ' + labels[item.review.judge] + ' 评估'}
                       {item.review.unavailable
                         ? ' · GitHub 暂不可用，仅完成网页查重'
                         : item.review.ghQuery && ' · GitHub「' + item.review.ghQuery + '」'}
@@ -350,7 +368,7 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
         )}
         {!available && (editing || !item) && (
           <button className="link" onClick={settings}>
-            {engine} 暂不可用，前往模型设置
+            {missing && labels[missing]} 暂不可用，前往模型设置
           </button>
         )}
         {error && <p role="alert">{error}</p>}

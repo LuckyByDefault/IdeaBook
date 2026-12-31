@@ -1,6 +1,7 @@
 import { field, reject } from './storage.mjs'
 import { keyPattern, publicUrl, defaults } from './knowledge.mjs'
 import { readWeChat } from './wechat.mjs'
+import { moonshot } from './kimi.mjs'
 
 export const models = ['deepseek-flash', 'deepseek-v4-pro']
 const modes = {
@@ -40,7 +41,14 @@ export async function upstream(ctx, path, payload) {
 export async function article(url, ctx) {
   if (!publicUrl(url)) reject(400, '请粘贴完整的 HTTP 或 HTTPS 网址。')
   if (new URL(url).hostname === 'mp.weixin.qq.com') return readWeChat(url, ctx)
-  const { title, content } = await upstream(ctx, 'v1/tools/fetch', { url })
+  if (ctx.engine && !['deepseek', 'kimi'].includes(ctx.engine))
+    reject(400, '提取普通网页请选择 Kimi 或 DeepSeek，也可以直接粘贴正文。')
+  const data =
+    ctx.engine === 'kimi'
+      ? await moonshot(ctx, 'tools/fetch', { url })
+      : await upstream(ctx, 'v1/tools/fetch', { url })
+  const title = data.title,
+    content = ctx.engine === 'kimi' ? data.markdown : data.content
   if (!content?.trim() || /环境异常|请完成验证|访问过于频繁|内容已被发布者删除/.test(content.slice(0, 300)))
     reject(422, '未读取到文章，可粘贴正文或截图并保留链接。')
   return {
@@ -151,8 +159,10 @@ export async function organize(input, ctx, request) {
   const links = []
   if (mode === 'research') {
     const query = field(input.query, 300, '研究关键词')
-    const sources = await upstream(ctx, 'v1/tools/search', { query, count: 5, need_content: true })
-    info.联网资料 = (sources.results || [])
+    const results = ctx.search
+      ? await ctx.search(query)
+      : (await upstream(ctx, 'v1/tools/search', { query, count: 5, need_content: true })).results
+    info.联网资料 = (results || [])
       .filter((r) => publicUrl(r.url))
       .slice(0, 5)
       .map((r) => {
@@ -169,7 +179,19 @@ ${prefs.rules}
 按原始语言写作，默认简体中文。保留手动修改和历次补充，避免重复提问。
 正文不重复标题，来源网址由应用附加。将相关图片写作 ![图注](media-图片标识)，只使用提供的标识。
 只返回一个 JSON 对象。例如 {"title":"具体标题","folder":"领域/主题","content":"一段概括。\\n\\n## 核心观点\\n正文","questions":[],"review":30,"relation":"新资料与已知记录的关系、冲突或建议，若无则留空"}`
-  const parsed = await chat(ctx, system, info, (input.images || []).slice(0, 32))
+  let images = (input.images || []).slice(0, 32)
+  if (ctx.vision && images.length) {
+    const description = await chat(
+      { generate: ctx.vision },
+      `你负责阅读图片或 PDF 页面。${guard} 按顺序提取重要文字、图表数据、公式和图示关系，读不清时明确标注。只返回 JSON {"description":"按图片标识分段说明，保留每张图的标识"}。`,
+      {},
+      images,
+    )
+    info.图片解读 = field(description?.description, 60000, '图片解读')
+    info.图片标识 = images.map((i) => i.key)
+    images = []
+  }
+  const parsed = await chat(ctx, system, info, images)
   try {
     if (!Array.isArray(parsed.questions)) throw Error()
     const proposal = {

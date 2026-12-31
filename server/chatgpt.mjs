@@ -24,7 +24,7 @@ function recovery(status, data) {
   return '请稍后重试。'
 }
 
-async function streamText(response) {
+async function streamText(response, web) {
   let text = '',
     buffer = ''
   const reader = response.body.pipeThrough(new TextDecoderStream())
@@ -39,6 +39,7 @@ async function streamText(response) {
       const e = JSON.parse(data)
       if (e.type === 'response.output_text.delta') text += e.delta
       if (e.type === 'response.completed' && (!e.response?.status || e.response.status === 'completed')) {
+        if (web) return searchResults(e.response.output)
         return (
           e.response?.output
             ?.flatMap((x) => x.content || [])
@@ -52,6 +53,36 @@ async function streamText(response) {
     }
   }
   reject(502, 'ChatGPT 连接中断，未接收完整结果。')
+}
+
+// Treat only sources from an actual search and API-supplied citations as evidence.
+export function searchResults(output = []) {
+  const calls = output.filter((x) => x.type === 'web_search_call' && x.status === 'completed')
+  if (!calls.length) reject(422, 'ChatGPT 没有执行联网搜索，请检查模型权限或在分步设置中更换检索服务。')
+  const links = new Map()
+  const parts = output.flatMap((x) => x.content || []).filter((x) => x.type === 'output_text')
+  for (const c of calls)
+    for (const source of c.action?.sources || []) if (source.url) links.set(source.url, source)
+  for (const part of parts)
+    for (const a of part.annotations || []) if (a.type === 'url_citation' && a.url) links.set(a.url, a)
+  const text = parts.map((x) => x.text).join('')
+  let results
+  try {
+    results = JSON.parse(
+      text
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, ''),
+    ).results
+  } catch {}
+  if (Array.isArray(results)) return results.filter((x) => links.has(x?.url))
+  return [...links]
+    .filter(([, a]) => Number.isInteger(a.start_index))
+    .map(([url, a]) => ({
+      url,
+      title: a.title || url,
+      summary: text.slice(Math.max(0, a.start_index - 480), a.start_index),
+    }))
 }
 
 // Only the installation ID and registration are saved locally. Tokens live in
@@ -245,7 +276,7 @@ export function chatgptConnection({
       return { revoked: false }
     }
   }
-  async function chat(session, model, system, info, images, signal) {
+  async function chat(session, model, system, info, images, signal, web = false) {
     const c = session.gpt
     if (!c || !c.models.some((x) => x.id === model)) reject(400, '请在设置里连接 ChatGPT 并选择可用模型。')
     try {
@@ -281,6 +312,13 @@ export function chatgptConnection({
           model,
           store: false,
           stream: true,
+          ...(web
+            ? {
+                tools: [{ type: 'web_search' }],
+                tool_choice: 'required',
+                include: ['web_search_call.action.sources'],
+              }
+            : {}),
           instructions: system,
           input: [{ role: 'user', content }],
         }),
@@ -288,11 +326,13 @@ export function chatgptConnection({
       if (!r.ok)
         reject(
           502,
-          r.status === 429
-            ? 'ChatGPT 使用额度受限，请稍后再试。'
-            : 'ChatGPT 请求失败，请检查账号权限及所选模型。',
+          web && [400, 403].includes(r.status)
+            ? '所选 ChatGPT 模型或账号无法使用联网搜索，请在分步设置中改选检索服务。'
+            : r.status === 429
+              ? 'ChatGPT 使用额度受限，请稍后再试。'
+              : 'ChatGPT 请求失败，请检查账号权限及所选模型。',
         )
-      return await streamText(r)
+      return await streamText(r, web)
     } catch (e) {
       if (e.status) throw e
       reject(502, 'ChatGPT 连接失败或授权过期，请检查网络和授权。')

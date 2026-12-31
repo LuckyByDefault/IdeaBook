@@ -56,15 +56,23 @@ public static class IdeaVault {
 [Console]::Write([IdeaVault]::Run($env:IB_TARGET,$env:IB_OP,[Console]::In.ReadToEnd()))
 `
 
-export function windowsVault(directory) {
+export function windowsVault(directory, service = 'DeepSeek') {
   const name =
-    'IdeaBook/DeepSeek/' + createHash('sha256').update(directory.toLowerCase()).digest('hex').slice(0, 20)
+    'IdeaBook/' +
+    service +
+    '/' +
+    createHash('sha256').update(directory.toLowerCase()).digest('hex').slice(0, 20)
   return (op, key = '') =>
     new Promise((resolve, rejectPromise) => {
       const file = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
       const p = execFile(
         file,
-        ['-NoProfile', '-NonInteractive', '-Command', script],
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          service === 'Kimi' ? script.replace('UserName="DeepSeek"', 'UserName="Kimi"') : script,
+        ],
         {
           env: { ...process.env, IB_TARGET: name, IB_OP: op },
           windowsHide: true,
