@@ -572,6 +572,32 @@ nav {
   height: 14px;
   vertical-align: middle;
 }
+.repo-source {
+  padding: 12px 14px;
+  border: 1px solid #e5e5f2;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.repo-source label,
+label.repo-source {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.repo-source small {
+  display: block;
+}
+.repo-source summary {
+  font-size: 13px;
+  color: var(--accent);
+  cursor: pointer;
+  margin-top: 7px;
+}
+.repo-ask a {
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+.repo-ask pre,
 .github-view pre {
   background: var(--soft);
   padding: 14px;

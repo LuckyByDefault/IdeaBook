@@ -267,7 +267,8 @@ export function dailyService({
     if (![web, judge].every((value) => value === '' || engines.includes(value)))
       reject(400, '请选择查重和对比服务。')
     const project = field(data.project ?? '', 150, '仓库名称', true)
-    if (project && !/^[\w-]+\/[\w.-]+$/.test(project)) reject(400, '请从列表中选择公开仓库。')
+    if (project && !/^(?:[\w-]+\/[\w.-]+|public:[a-zA-Z0-9-]{1,39})$/.test(project))
+      reject(400, '请从列表中选择公开仓库。')
     if (folder && !db.snapshot().folders.some((f) => f.id === folder)) reject(400, '所选目录已不存在。')
     const next = {
       enabled: data.enabled,
@@ -343,7 +344,22 @@ export function dailyService({
           ? await context(owner, settings.judge, signal)
           : creator
       signal.throwIfAborted()
-      const repo = settings.project ? await github.read(settings.project, signal, true) : null
+      let repo = null
+      if (settings.project?.startsWith('public:')) {
+        const { login, repos } = await github.mine(signal)
+        if ('public:' + login !== settings.project) reject(403, 'GitHub 登录账号已改变，请重新选择仓库。')
+        const pool = repos.filter((r) => r.private === false).sort((a, b) => a.name.localeCompare(b.name))
+        const start = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000)
+        for (let i = 0; i < pool.length; i++) {
+          try {
+            repo = await github.read(pool[(start + i) % pool.length].name, signal, true)
+            break
+          } catch (e) {
+            if (e.status !== 422) throw e
+          }
+        }
+        if (!repo) reject(422, '没有可用的公开 README，请更换取材范围。')
+      } else if (settings.project) repo = await github.read(settings.project, signal, true)
       if (repo && selection.length === 3) selection.pop()
       signal.throwIfAborted()
       const material = selection.map((n, i) => {
@@ -396,6 +412,7 @@ export function dailyService({
   return {
     status,
     configure,
+    cancel: () => controller?.abort(),
     run,
     check,
     close: () => {

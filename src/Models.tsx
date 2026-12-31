@@ -46,6 +46,7 @@ export function EngineProvider({ children }: { children: ReactNode }) {
   return <Engines.Provider value={{ plan, apply, slug, choose }}>{children}</Engines.Provider>
 }
 export function ready(s: Settings, id: Engine) {
+  if (s.offline) return false
   switch (id) {
     case 'deepseek':
       return s.configured

@@ -229,7 +229,7 @@ export function Daily({ db, config, close, settings, load, open, adopt }: Props)
                     checked={!!opts.learn}
                     onChange={(e) => set({ ...opts, learn: e.target.checked })}
                   />
-                  同时检索 GitHub 公开项目和代码
+                  同时检索 GitHub 上其他人的公开项目和代码
                 </label>
                 <small>
                   模型提炼的主题词会发给搜索服务{opts.learn ? '和 GitHub' : ''}，可能透露个人兴趣。

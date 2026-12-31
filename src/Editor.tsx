@@ -30,6 +30,7 @@ import { Modal, ModalHeader, RenderNote } from './Controls'
 import { accept, forAI, isMedia, readDocument, readMedia } from './imports'
 import {
   api,
+  ApiError,
   assetUrl,
   dayOptions,
   hasData,
@@ -99,10 +100,12 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
   const [allowContext, consent] = useState(false)
   const [chosen, choose] = useState<string[]>([])
   const aiModel = useEngine(db.settings, d.method === 'ai' && reply.trim() ? 'revise' : 'write')
-  const [onceSearch, setSearch] = useState<Engine>()
+  const [onceSearch, setSearch] = useState<Engine | 'github'>()
+  const [retry, setRetry] = useState<{ search: Engine | 'github'; vision: Engine | 'skip' }>()
   const [onceVision, setVision] = useState<Engine | 'skip'>()
   const [onceArticle, setArticle] = useState<Engine>()
   const searchEngine = onceSearch || aiModel.pick('search')
+  const searchReady = searchEngine === 'github' ? db.settings.local : ready(db.settings, searchEngine)
   const articleEngine = onceArticle || aiModel.pick('article')
   const vision = onceVision || aiModel.overrides.vision || aiModel.base
   const hasPictures = d.extra.assets.some((a) => a.mime.startsWith('image/'))
@@ -151,6 +154,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
     return () => window.removeEventListener('click', dismiss)
   }, [menu])
   function patch(p: Partial<Draft>) {
+    setRetry(undefined)
     error('')
     setDraft((old) => ({ ...old, ...p }))
   }
@@ -161,12 +165,16 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
     if (pending.current) return
     const c = new AbortController()
     pending.current = c
+    setRetry(undefined)
     busy(label)
     error('')
     try {
       await fn(c.signal)
     } catch (e) {
-      if (!c.signal.aborted) error(message(e))
+      if (!c.signal.aborted) {
+        error(message(e))
+        if (e instanceof ApiError && e.stage === 'search') setRetry({ search: searchEngine, vision })
+      }
     } finally {
       busy('')
       pending.current = undefined
@@ -243,7 +251,8 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
     if (!ai && d.mode === 'research') return error('研究助手需要联网检索，请切换为思维辅助或先连接服务。')
     if (!dirty) return error('请先写下想法，或添加一份资料。')
     if (ai && d.mode === 'research') {
-      search(query || titleFor(d))
+      const hasProject = d.extra.links.some((l) => l.url.startsWith('https://github.com/'))
+      search(query || (hasProject ? '' : titleFor(d)))
       show('research')
       return
     }
@@ -320,6 +329,8 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
     })
   }
   function request() {
+    if (db.settings.offline)
+      return error('当前仅使用本机资料。可直接保存，或在「设置 → 数据」中允许联网后再用 AI。')
     if (!dirty) {
       text.current?.focus()
       return error('请先写下想法，或添加一份资料。')
@@ -464,6 +475,31 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
   const alert = err && (
     <p role="alert">
       {err}{' '}
+      {retry && d.mode === 'research' && (
+        <span className="line flex-wrap">
+          <button
+            className="link"
+            onClick={() => {
+              setSearch(retry.search)
+              setVision(retry.vision)
+              error('')
+              show('research')
+            }}
+          >
+            更换检索服务
+          </button>
+          <button
+            className="link"
+            onClick={() => {
+              setVision(retry.vision)
+              patch({ mode: 'faithful' })
+              show('ai')
+            }}
+          >
+            只整理已有材料
+          </button>
+        </span>
+      )}
       {err.includes('密钥') && (
         <button className="link" onClick={settings}>
           打开设置
@@ -896,7 +932,9 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
           </footer>
         </Modal>
       )}
-      {dialog === 'github' && <GitHubImport close={close} add={(body, link) => add(body, [], [link])} />}
+      {dialog === 'github' && (
+        <GitHubImport offline={db.settings.offline} close={close} add={(body, link) => add(body, [], [link])} />
+      )}
       {dialog === 'media' && (
         <Modal label="导入音视频" close={close}>
           <ModalHeader close={close}>导入音视频</ModalHeader>
@@ -998,18 +1036,23 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
                     <select
                       aria-label="本次联网检索"
                       value={searchEngine}
-                      onChange={(e) => setSearch(e.target.value as Engine)}
+                      onChange={(e) => setSearch(e.target.value as Engine | 'github')}
                     >
                       <EngineOptions s={db.settings} />
+                      <option value="github">GitHub · 他人公开项目和代码</option>
                     </select>
                   </label>
                 )}
                 <label>本次联网检索词</label>
                 <input data-focus value={query} maxLength={300} onChange={(e) => search(e.target.value)} />
                 <small>
-                  检索词交给 {labels[searchEngine]}。请先删除私密信息。搜索结果交给 {aiModel.label}
+                  检索词交给{' '}
+                  {searchEngine === 'github'
+                    ? 'GitHub，仅搜索他人的公开项目和代码，需登录 GitHub CLI'
+                    : labels[searchEngine]}
+                  。请先删除私密信息。搜索结果交给 {aiModel.label}
                   ，可能消耗额度。
-                  {!ready(db.settings, searchEngine) && '请先连接该服务或更换本次检索选项。'}
+                  {!searchReady && '请先连接该服务或更换本次检索选项。'}
                 </small>
               </>
             )}
@@ -1040,7 +1083,7 @@ export function Editor({ db, draft: d, setDraft, save, toast, setup, settings, e
             <button onClick={close}>取消</button>
             <button
               disabled={
-                (research && (!query.trim() || !ready(db.settings, searchEngine))) ||
+                (research && (!query.trim() || !searchReady)) ||
                 (hasPictures &&
                   (omitImages ? !d.content.trim() : vision === 'kimicode' || !ready(db.settings, vision)))
               }

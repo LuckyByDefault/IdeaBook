@@ -28,7 +28,7 @@ class ReleaseProvider extends updater.Provider {
   }
 }
 
-export function createUpdates(win, directory, present, canInstall, autoCheck) {
+export function createUpdates(win, directory, present, canInstall, autoCheck, online = () => true) {
   const client = new updater.NsisUpdater({ provider: 'custom', updateProvider: ReleaseProvider })
   client.autoDownload = false
   client.autoInstallOnAppQuit = false
@@ -55,6 +55,10 @@ export function createUpdates(win, directory, present, canInstall, autoCheck) {
     if (installing) void message('无法启动安装程序，请从 GitHub Releases 手动安装。')
   })
   async function check(manual = true) {
+    if (!online()) {
+      if (manual) await message('当前仅使用本机资料。请先允许联网，再检查更新。')
+      return
+    }
     if (manual) present()
     if (busy) {
       if (manual) await message('正在检查或下载更新，请稍候。')
@@ -87,6 +91,7 @@ export function createUpdates(win, directory, present, canInstall, autoCheck) {
       }
       if (!(await message(`发现新版本 ${version}`, releaseNotes, `下载 ${Math.ceil(file.size / 1048576)} MB`)))
         return
+      if (!online()) return
       failure = '下载失败或安装包校验不通过，已取消本次更新。'
       win.setProgressBar(2)
       const [path] = await client.downloadUpdate()

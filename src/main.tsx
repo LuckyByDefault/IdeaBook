@@ -449,7 +449,13 @@ function App() {
           <span className="grow" />
           <button className="status" title="存储与备份" onClick={() => show('backup')}>
             <HardDrive />
-            {offline ? '服务未连接' : db.settings.remote ? '已连接服务器' : '本地存储'}
+            {offline
+              ? '服务未连接'
+              : db.settings.offline
+                ? '仅本机'
+                : db.settings.remote
+                  ? '已连接服务器'
+                  : '本地存储'}
           </button>
           <button className="ask" onClick={() => show('ask')}>
             <MessageCircleQuestion />
